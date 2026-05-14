@@ -1,0 +1,33 @@
+menu "HT Receiver Pin Configuration"
+
+    config HT_PPM_GPIO
+        int "PPM output GPIO number"
+        default 10 if IDF_TARGET_ESP32C3
+        default 25 if IDF_TARGET_ESP32
+
+    config HT_CRSF_TX_GPIO
+        int "CRSF UART TX GPIO number"
+        default 3 if IDF_TARGET_ESP32C3
+        default 17 if IDF_TARGET_ESP32
+
+    config HT_CRSF_RX_GPIO
+        int "CRSF UART RX GPIO number"
+        default 4 if IDF_TARGET_ESP32C3
+        default 16 if IDF_TARGET_ESP32
+
+    config HT_LED_GPIO
+        int "Status LED GPIO number"
+        default 8 if IDF_TARGET_ESP32C3
+        default 2 if IDF_TARGET_ESP32
+
+    config HT_BUTTON_GPIO
+        int "Button GPIO number"
+        default 9 if IDF_TARGET_ESP32C3
+        default 0 if IDF_TARGET_ESP32
+
+    config HT_LED_ACTIVE_LOW
+        bool "LED is active low"
+        default y if IDF_TARGET_ESP32C3
+        default n if IDF_TARGET_ESP32
+
+endmenu

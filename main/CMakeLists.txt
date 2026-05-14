@@ -1,0 +1,17 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "channel_store.c"
+        "frame_decoder.c"
+        "ppm_output.c"
+        "crsf_output.c"
+        "config_manager.c"
+        "ble_scanner.c"
+        "ble_client.c"
+        "led_status.c"
+        "wifi_ap.c"
+        "http_server.c"
+        "espnow_backpack.c"
+    INCLUDE_DIRS
+        "."
+)
