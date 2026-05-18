@@ -1,0 +1,18 @@
+# PlatformIO build output
+.pio/
+
+# Kiro / Claude local settings (IDE-specific, not for sharing)
+.kiro/
+.claude/
+
+# ESP-IDF build artifacts
+build/
+sdkconfig
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# macOS
+.DS_Store

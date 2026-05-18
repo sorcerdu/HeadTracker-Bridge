@@ -1,0 +1,116 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - env: esp32c3
+            chip: esp32c3
+            flash_size: 4MB
+          - env: esp32
+            chip: esp32
+            flash_size: 4MB
+          - env: esp32wroom
+            chip: esp32
+            flash_size: 4MB
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install PlatformIO and esptool
+        run: pip install platformio esptool
+
+      - name: Build firmware
+        run: pio run -e ${{ matrix.env }}
+
+      - name: Package firmware (merge to single bin)
+        run: |
+          VERSION=${GITHUB_REF_NAME}
+          BUILD_DIR=.pio/build/${{ matrix.env }}
+          OUTPUT=ht-bridge-receiver-${{ matrix.env }}-${VERSION}.bin
+
+          # 分区表无 OTA，直接合并三段：bootloader + partitions + app
+          python -m esptool --chip ${{ matrix.chip }} merge_bin \
+            -o ${OUTPUT} \
+            --flash_mode keep \
+            --flash_freq keep \
+            --flash_size ${{ matrix.flash_size }} \
+            0x0     ${BUILD_DIR}/bootloader.bin \
+            0x8000  ${BUILD_DIR}/partitions.bin \
+            0x10000 ${BUILD_DIR}/firmware.bin
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.env }}
+          path: ht-bridge-receiver-${{ matrix.env }}-*.bin
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: firmware
+          merge-multiple: true
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ht-bridge-receiver ${{ github.ref_name }}
+          body: |
+            ## ht-bridge-receiver ${{ github.ref_name }}
+
+            头部追踪器 BLE 桥接接收器固件，运行于 ESP32 系列芯片。
+
+            接收来自头部追踪器的 BLE 数据，转换为 PPM / CRSF 信号输出，同时支持 ESP-NOW 回传和 Wi-Fi 配置界面。
+
+            ---
+
+            ### 固件下载
+
+            根据你的板型选择对应固件，下载后刷写地址统一填 `0x0`：
+
+            | 固件文件 | 适用板型 |
+            |---------|---------|
+            | `ht-bridge-receiver-esp32c3-*.bin` | ESP32-C3 DevKit |
+            | `ht-bridge-receiver-esp32-*.bin` | ESP32 WROVER Kit |
+            | `ht-bridge-receiver-esp32wroom-*.bin` | ESP32 WROOM-32 |
+
+            ---
+
+            ### 烧录方法
+
+            **在线刷写（推荐）**：用 Chrome / Edge 打开 [esptool.spacehuhn.com](https://esptool.spacehuhn.com)，连接设备后点击 Add File，地址填 `0x0`，点击 Program。
+
+            **命令行刷写**：
+            ```bash
+            esptool.py --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 ht-bridge-receiver-esp32c3-*.bin
+            ```
+
+            ---
+
+            ### 首次配置
+
+            上电后连接 Wi-Fi 热点 `XC-HT-XXXXXX`（密码 `12345678`），访问 `http://10.0.0.1` 完成配置。
+
+          files: firmware/*.bin
+          draft: false
+          prerelease: false
