@@ -1,0 +1,68 @@
+<svg width="1200" height="560" viewBox="0 0 1200 560" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc">
+  <title id="title">HeadTracker-Bridge overview</title>
+  <desc id="desc">HeadTracker sends BLE data to HeadTracker-Bridge. The bridge outputs ESP-NOW, CRSF, or PPM to radio equipment.</desc>
+  <defs>
+    <marker id="arrow-blue" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+      <path d="M2 2L10 6L2 10" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-orange" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+      <path d="M2 2L10 6L2 10" stroke="#C05621" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-purple" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+      <path d="M2 2L10 6L2 10" stroke="#6B46C1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-green" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
+      <path d="M2 2L10 6L2 10" stroke="#2F855A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="560" rx="28" fill="#F7FAFC"/>
+  <rect x="32" y="32" width="1136" height="496" rx="24" fill="#FFFFFF" stroke="#D9E6EE" stroke-width="2"/>
+
+  <text x="600" y="86" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="36" font-weight="750" fill="#16324F">HeadTracker-Bridge</text>
+  <text x="600" y="120" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="18" fill="#52677A">BLE head tracking input, converted to ESP-NOW, CRSF, or PPM output</text>
+
+  <!-- Input card -->
+  <rect x="84" y="228" width="250" height="118" rx="18" fill="#EFF6FF" stroke="#B7D6F5" stroke-width="2"/>
+  <text x="209" y="276" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="25" font-weight="750" fill="#14345A">HeadTracker</text>
+  <text x="209" y="309" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="16" fill="#4E6C86">BLE data source</text>
+
+  <!-- Bridge card -->
+  <rect x="410" y="205" width="380" height="164" rx="20" fill="#F0FDF4" stroke="#B7E4C7" stroke-width="2"/>
+  <rect x="448" y="245" width="84" height="84" rx="16" fill="#DCFCE7"/>
+  <rect x="470" y="267" width="40" height="40" rx="7" fill="#2F855A"/>
+  <path d="M462 274H450M462 288H450M462 302H450M530 274H518M530 288H518M530 302H518M476 259V247M490 259V247M504 259V247M476 329V317M490 329V317M504 329V317" stroke="#2F855A" stroke-width="3" stroke-linecap="round"/>
+  <text x="661" y="262" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="23" font-weight="750" fill="#1C4532">HeadTracker-Bridge</text>
+  <text x="661" y="301" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="17" fill="#426653">ESP32 receiver bridge</text>
+  <text x="661" y="333" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="15" fill="#628070">Web UI: 10.0.0.1</text>
+
+  <!-- BLE arrow -->
+  <path d="M342 287H390" stroke="#2563EB" stroke-width="4" stroke-linecap="round" marker-end="url(#arrow-blue)"/>
+  <text x="366" y="266" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="16" font-weight="750" fill="#2563EB">BLE</text>
+
+  <!-- Output cards -->
+  <rect x="884" y="142" width="230" height="86" rx="16" fill="#FFF7ED" stroke="#F4C79B" stroke-width="2"/>
+  <text x="999" y="177" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="22" font-weight="750" fill="#7B341E">ELRS TX</text>
+  <text x="999" y="204" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="14" fill="#935C34">ESP-NOW Backpack</text>
+
+  <rect x="884" y="252" width="230" height="86" rx="16" fill="#F6F2FF" stroke="#D2C4F4" stroke-width="2"/>
+  <text x="999" y="287" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="22" font-weight="750" fill="#44337A">CRSF input</text>
+  <text x="999" y="314" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="14" fill="#665C86">UART 420000 baud</text>
+
+  <rect x="884" y="362" width="230" height="86" rx="16" fill="#F0FFF4" stroke="#BEE3C8" stroke-width="2"/>
+  <text x="999" y="397" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="22" font-weight="750" fill="#22543D">Trainer port</text>
+  <text x="999" y="424" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="14" fill="#4A6B59">PPM 3.5mm</text>
+
+  <!-- Output arrows -->
+  <path d="M798 248C828 222 838 187 866 185" stroke="#C05621" stroke-width="4" stroke-linecap="round" marker-end="url(#arrow-orange)"/>
+  <text x="832" y="213" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="15" font-weight="750" fill="#C05621">ESP-NOW</text>
+
+  <path d="M798 287H866" stroke="#6B46C1" stroke-width="4" stroke-linecap="round" marker-end="url(#arrow-purple)"/>
+  <text x="832" y="267" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="15" font-weight="750" fill="#6B46C1">CRSF</text>
+
+  <path d="M798 326C828 352 838 401 866 405" stroke="#2F855A" stroke-width="4" stroke-linecap="round" marker-end="url(#arrow-green)"/>
+  <text x="832" y="382" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="15" font-weight="750" fill="#2F855A">PPM</text>
+
+  <rect x="302" y="472" width="596" height="34" rx="17" fill="#F1F5F9"/>
+  <text x="600" y="494" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="15" fill="#607483">One ESP32 board bridges HeadTracker BLE data to the radio path you already have.</text>
+</svg>

@@ -1,0 +1,33 @@
+<svg width="980" height="420" viewBox="0 0 980 420" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc">
+  <title id="title">CRSF wiring diagram</title>
+  <desc id="desc">Connect ESP32 CRSF TX to CRSF RX on the target device, and connect grounds together.</desc>
+  <rect width="980" height="420" rx="22" fill="#F8FAFC"/>
+  <rect x="30" y="30" width="920" height="360" rx="18" fill="white" stroke="#D9E2EC"/>
+  <text x="490" y="76" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="28" font-weight="750" fill="#16324F">CRSF UART Wiring</text>
+  <text x="490" y="106" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="15" fill="#64748B">ESP32 CRSF TX to receiver-side CRSF RX</text>
+
+  <rect x="92" y="150" width="250" height="170" rx="16" fill="#F6F2FF" stroke="#D2C4F4" stroke-width="2"/>
+  <text x="217" y="188" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" fill="#44337A">HeadTracker-Bridge</text>
+  <rect x="132" y="220" width="170" height="38" rx="8" fill="#EDE9FE"/>
+  <text x="217" y="244" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="15" font-weight="700" fill="#5B21B6">CRSF TX</text>
+  <rect x="132" y="268" width="170" height="38" rx="8" fill="#E2E8F0"/>
+  <text x="217" y="292" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="15" font-weight="700" fill="#334155">GND</text>
+
+  <rect x="638" y="150" width="250" height="170" rx="16" fill="#F3FBF6" stroke="#BFE7CC" stroke-width="2"/>
+  <text x="763" y="188" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="22" font-weight="700" fill="#1C4532">Radio / TX module</text>
+  <rect x="678" y="220" width="170" height="38" rx="8" fill="#DCFCE7"/>
+  <text x="763" y="244" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="15" font-weight="700" fill="#166534">CRSF RX</text>
+  <rect x="678" y="268" width="170" height="38" rx="8" fill="#E2E8F0"/>
+  <text x="763" y="292" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="15" font-weight="700" fill="#334155">GND</text>
+
+  <path d="M302 239H678" stroke="#6D28D9" stroke-width="5" stroke-linecap="round"/>
+  <path d="M302 287H678" stroke="#334155" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="302" cy="239" r="7" fill="#6D28D9"/>
+  <circle cx="678" cy="239" r="7" fill="#6D28D9"/>
+  <circle cx="302" cy="287" r="7" fill="#334155"/>
+  <circle cx="678" cy="287" r="7" fill="#334155"/>
+
+  <text x="490" y="226" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="14" font-weight="700" fill="#6D28D9">420000 baud, 8N1</text>
+  <rect x="92" y="340" width="796" height="30" rx="15" fill="#FFF7ED"/>
+  <text x="490" y="361" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" font-size="14" fill="#9A3412">ESP32 GPIO is 3.3V logic. Do not feed 5V signals into ESP32 pins.</text>
+</svg>
