@@ -13,6 +13,8 @@ sdkconfig
 __pycache__/
 *.pyc
 *.pyo
+voxcpm_env/
+media/
 
 # macOS
 .DS_Store
