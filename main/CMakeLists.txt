@@ -2,7 +2,13 @@ idf_component_register(
     SRCS
         "main.c"
         "channel_store.c"
+        "output_safety.c"
+        "config_ap_lifecycle.c"
+        "espnow_status.c"
+        "relay_status.c"
         "frame_decoder.c"
+        "ble_connect_gate.c"
+        "ble_gatt_helpers.c"
         "ppm_output.c"
         "crsf_output.c"
         "config_manager.c"

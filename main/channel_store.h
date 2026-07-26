@@ -40,6 +40,15 @@ void channel_store_set_override_mask(uint16_t mask);
 void channel_store_get(uint16_t *out_channels, uint8_t count);
 
 /**
+ * Get channel values and freshness metadata with one lock acquisition.
+ * age_us is set to INT64_MAX when no data has ever been received.
+ */
+void channel_store_get_snapshot(uint16_t *out_channels,
+                                uint8_t count,
+                                bool *has_data,
+                                int64_t *age_us);
+
+/**
  * Check if channel data is stale (no update received within timeout_us microseconds).
  * Returns true if stale or if no data has ever been received.
  */

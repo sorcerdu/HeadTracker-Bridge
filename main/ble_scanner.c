@@ -1,4 +1,6 @@
 #include "ble_scanner.h"
+#include "ble_device_memory.h"
+#include "ble_scanner_policy.h"
 
 #include <string.h>
 #include "esp_log.h"
@@ -12,7 +14,7 @@
 static const char *TAG = "ble_scanner";
 
 /* Forward declarations — implemented in ble_client.c */
-extern void ble_client_connect(const ble_addr_t *addr);
+extern bool ble_client_connect(const ble_addr_t *addr);
 extern void ble_client_set_mac_filter(const uint8_t *mac_filter, bool is_set);
 
 /* ------------------------------------------------------------------ */
@@ -24,6 +26,7 @@ typedef enum {
     SCAN_STATE_COLLECTING,
     SCAN_STATE_AUTO_CONNECTING,
     SCAN_STATE_WAITING_USER,
+    SCAN_STATE_USER_SELECT,
     SCAN_STATE_DIRECT,
 } scan_state_t;
 
@@ -70,14 +73,16 @@ static bool adv_has_uuid16(const uint8_t *data, uint8_t len, uint16_t target_uui
     return false;
 }
 
-static void add_scan_result(const uint8_t mac[6], int8_t rssi)
+static void add_scan_result(const ble_addr_t *addr, int8_t rssi)
 {
     xSemaphoreTake(s_mutex, portMAX_DELAY);
 
     /* Check for duplicate */
     for (int i = 0; i < s_results.count; i++) {
-        if (memcmp(s_results.items[i].mac, mac, 6) == 0) {
+        if (memcmp(s_results.items[i].mac, addr->val, 6) == 0) {
+            s_results.items[i].addr_type = addr->type;
             s_results.items[i].rssi = rssi;
+            s_results.items[i].is_known = is_known_mac(addr->val);
             xSemaphoreGive(s_mutex);
             return;
         }
@@ -85,27 +90,32 @@ static void add_scan_result(const uint8_t mac[6], int8_t rssi)
 
     if (s_results.count < MAX_SCAN_RESULTS) {
         scan_result_t *r = &s_results.items[s_results.count];
-        memcpy(r->mac, mac, 6);
+        memcpy(r->mac, addr->val, 6);
+        r->addr_type = addr->type;
         r->rssi = rssi;
-        r->is_known = is_known_mac(mac);
+        r->is_known = is_known_mac(addr->val);
         s_results.count++;
     }
 
     xSemaphoreGive(s_mutex);
 }
 
-static void do_connect(const uint8_t mac[6])
+static bool do_connect_addr(const ble_addr_t *addr)
 {
-    ble_addr_t addr;
-    addr.type = BLE_ADDR_PUBLIC;
-    memcpy(addr.val, mac, 6);
-
     ble_gap_disc_cancel();
     s_scanning = false;
     s_state = SCAN_STATE_AUTO_CONNECTING;
 
-    ble_client_set_mac_filter(mac, true);
-    ble_client_connect(&addr);
+    ble_client_set_mac_filter(addr->val, true);
+    return ble_client_connect(addr);
+}
+
+static bool do_connect(const uint8_t mac[6], uint8_t addr_type)
+{
+    ble_addr_t addr;
+    addr.type = addr_type;
+    memcpy(addr.val, mac, 6);
+    return do_connect_addr(&addr);
 }
 
 /* ------------------------------------------------------------------ */
@@ -140,11 +150,12 @@ static void collect_timer_cb(void *arg)
     if (s_results.count == 1 && s_known.count == 0) {
         /* Single device found, no known devices — auto-connect and remember */
         uint8_t mac[6];
+        uint8_t addr_type = s_results.items[0].addr_type;
         memcpy(mac, s_results.items[0].mac, 6);
         xSemaphoreGive(s_mutex);
 
         ESP_LOGI(TAG, "Single device found, auto-connecting");
-        do_connect(mac);
+        do_connect(mac, addr_type);
         return;
     }
 
@@ -177,35 +188,39 @@ static int ble_scanner_disc_cb(struct ble_gap_event *event, void *arg)
         ESP_LOGI(TAG, "Reconnecting to known device");
         ble_gap_disc_cancel();
         s_scanning = false;
-        ble_client_connect(&disc->addr);
+        if (ble_client_connect(&disc->addr)) {
+            s_state = SCAN_STATE_AUTO_CONNECTING;
+        }
         return 0;
     }
+
+    bool known = is_known_mac(disc->addr.val);
 
     /* Strategy mode: add to results */
-    add_scan_result(disc->addr.val, disc->rssi);
+    add_scan_result(&disc->addr, disc->rssi);
 
-    /* If this is a known device, connect immediately (skip timer) */
-    if (s_state == SCAN_STATE_COLLECTING && is_known_mac(disc->addr.val)) {
-        ESP_LOGI(TAG, "Known device found, connecting immediately");
-        esp_timer_stop(s_collect_timer);
-        do_connect(disc->addr.val);
-        return 0;
-    }
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    uint8_t result_count = s_results.count;
+    bool collecting = (s_state == SCAN_STATE_COLLECTING);
+    bool waiting_user = (s_state == SCAN_STATE_WAITING_USER);
+    uint8_t known_count = s_known.count;
+    xSemaphoreGive(s_mutex);
 
-    /* Auto-connect if single device found and no known devices */
-    if (s_state == SCAN_STATE_WAITING_USER && s_known.count == 0) {
-        xSemaphoreTake(s_mutex, portMAX_DELAY);
-        uint8_t count = s_results.count;
-        uint8_t mac[6];
-        if (count == 1) {
-            memcpy(mac, s_results.items[0].mac, 6);
+    if (ble_scanner_policy_should_connect_strategy(collecting,
+                                                   waiting_user,
+                                                   known,
+                                                   known_count,
+                                                   result_count)) {
+        if (collecting && s_collect_timer) {
+            esp_timer_stop(s_collect_timer);
         }
-        xSemaphoreGive(s_mutex);
-
-        if (count == 1) {
+        if (known) {
+            ESP_LOGI(TAG, "Known device found, connecting");
+        } else {
             ESP_LOGI(TAG, "Single device found (late discovery), auto-connecting");
-            do_connect(mac);
         }
+        do_connect_addr(&disc->addr);
+        return 0;
     }
 
     return 0;
@@ -234,6 +249,11 @@ static bool wait_ble_sync(void)
 
 static bool start_gap_scan(void)
 {
+    if (s_scanning) {
+        ble_gap_disc_cancel();
+        s_scanning = false;
+    }
+
     struct ble_gap_disc_params disc_params = {
         .itvl = 160,
         .window = 80,
@@ -287,6 +307,29 @@ void ble_scanner_start_with_strategy(const known_device_list_t *known)
     ESP_LOGI(TAG, "Strategy scan started (known=%d)", s_known.count);
 }
 
+void ble_scanner_start_user_selection(const known_device_list_t *known)
+{
+    if (!s_mutex) {
+        s_mutex = xSemaphoreCreateMutex();
+    }
+
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    memcpy(&s_known, known, sizeof(s_known));
+    memset(&s_results, 0, sizeof(s_results));
+    s_state = SCAN_STATE_USER_SELECT;
+    s_collect_retries = 0;
+    xSemaphoreGive(s_mutex);
+
+    if (s_collect_timer) {
+        esp_timer_stop(s_collect_timer);
+    }
+
+    if (!wait_ble_sync()) return;
+    if (!start_gap_scan()) return;
+
+    ESP_LOGI(TAG, "User-selection scan started (known=%d)", s_known.count);
+}
+
 void ble_scanner_start(const uint8_t *mac_filter)
 {
     if (!s_mutex) {
@@ -329,17 +372,44 @@ void ble_scanner_get_results(scan_result_list_t *out)
     xSemaphoreGive(s_mutex);
 }
 
+void ble_scanner_forget_known_device(const uint8_t mac[6])
+{
+    if (!s_mutex) {
+        s_mutex = xSemaphoreCreateMutex();
+    }
+
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    bool removed = ble_device_memory_forget(&s_known, &s_results, mac);
+    s_state = SCAN_STATE_USER_SELECT;
+    xSemaphoreGive(s_mutex);
+
+    if (s_collect_timer) {
+        esp_timer_stop(s_collect_timer);
+    }
+
+    ESP_LOGI(TAG, "Runtime known device forget %02X:%02X:%02X:%02X:%02X:%02X removed=%d",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], removed ? 1 : 0);
+}
+
 void ble_scanner_connect_by_mac(const uint8_t mac[6])
 {
     ESP_LOGI(TAG, "User selected device %02X:%02X:%02X:%02X:%02X:%02X",
              mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
     ble_scanner_stop();
-    do_connect(mac);
+    do_connect(mac, BLE_ADDR_PUBLIC);
+}
+
+void ble_scanner_connect_by_addr_type(const uint8_t mac[6], uint8_t addr_type)
+{
+    ESP_LOGI(TAG, "User selected device %02X:%02X:%02X:%02X:%02X:%02X type=%u",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], addr_type);
+    ble_scanner_stop();
+    do_connect(mac, addr_type);
 }
 
 bool ble_scanner_is_waiting_user(void)
 {
-    return s_state == SCAN_STATE_WAITING_USER;
+    return s_state == SCAN_STATE_WAITING_USER || s_state == SCAN_STATE_USER_SELECT;
 }
 
 bool ble_scanner_is_scanning(void)

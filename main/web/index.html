@@ -2,26 +2,38 @@
 <html lang="zh">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="XC-HT Bridge">
 <title>XC-HT Bridge</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+
+html {
+  background: #fff;
+  min-height: 100%;
+}
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: #f5f5f7;
+  background: #fff;
   color: #1d1d1f;
   max-width: 480px;
   margin: 0 auto;
-  padding: 0 0 40px;
+  padding: 0 0 calc(40px + env(safe-area-inset-bottom, 0px));
   font-size: 14px;
+  min-height: 100vh;
 }
 
 /* ── Header ── */
 .header {
   background: #fff;
-  padding: 16px 20px 14px;
-  border-bottom: 1px solid #e0e0e0;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 20px 14px;
+  border-bottom: 1px solid #f0f0f0;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -31,45 +43,36 @@ body {
   font-weight: 700;
   color: #1d1d1f;
 }
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .header .sub {
   font-size: 0.75em;
   color: #888;
   margin-top: 2px;
 }
-.header-right {
-  text-align: right;
-}
-#clock {
-  font-size: 1em;
-  font-variant-numeric: tabular-nums;
-  color: #444;
-}
-.live-badge {
+.version-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 0.7em;
-  color: #34c759;
-  margin-top: 2px;
+  min-height: 18px;
+  padding: 1px 6px;
+  border: 1px solid #d7e8ff;
+  border-radius: 999px;
+  background: #f4f9ff;
+  color: #1f5f99;
+  font-size: 0.9em;
+  font-weight: 600;
+  line-height: 1.2;
 }
-.live-badge::before {
-  content: '';
-  width: 6px; height: 6px;
-  border-radius: 50%;
-  background: #34c759;
-  animation: blink 1.4s ease-in-out infinite;
-}
-@keyframes blink {
-  0%,100% { opacity: 1; }
-  50%      { opacity: 0.3; }
-}
-
 /* ── Section ── */
 .section {
   margin: 16px 16px 0;
   background: #fff;
-  border-radius: 12px;
-  border: 1px solid #e5e5e5;
+  border-radius: 14px;
+  border: 1px solid #ededed;
   overflow: hidden;
 }
 .section-title {
@@ -78,31 +81,62 @@ body {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: #888;
-  padding: 12px 16px 8px;
-  border-bottom: 1px solid #f0f0f0;
+  padding: 14px 16px 4px;
 }
 
-/* ── Connection cards ── */
-.conn-grid {
+/* ── Link status ── */
+.relay-summary {
+  padding: 10px 16px 2px;
+}
+.relay-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 1em;
+  font-weight: 700;
+  color: #1d1d1f;
+}
+.relay-action {
+  margin-top: 6px;
+  color: #66798a;
+  font-size: 0.76em;
+  line-height: 1.45;
+}
+.link-flow {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr) 24px minmax(0, 1fr);
+  align-items: stretch;
+  padding: 8px 12px 12px;
 }
-.conn-card {
-  padding: 14px 16px;
-  border-right: 1px solid #f0f0f0;
+.link-node {
+  min-width: 0;
+  padding: 10px 8px;
+  border: 1px solid #ececec;
+  border-radius: 10px;
+  background: #fbfbfc;
 }
-.conn-card:last-child { border-right: none; }
-
+.link-path {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.link-path span {
+  width: 100%;
+  height: 2px;
+  border-radius: 999px;
+  background: #d8d8d8;
+}
+.link-flow.forwarding .link-path span { background: #8bbcff; }
 .conn-label {
   font-size: 0.72em;
   font-weight: 600;
   color: #aaa;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
   margin-bottom: 6px;
   display: flex;
   align-items: center;
   gap: 5px;
+  line-height: 1.25;
 }
 .dot {
   width: 7px; height: 7px;
@@ -111,19 +145,16 @@ body {
   flex-shrink: 0;
   transition: background 0.3s;
 }
-.ok   .dot { background: #34c759; }
-.warn .dot { background: #ff9500; }
-.err  .dot { background: #ff3b30; }
+.ok   .dot { background: #28a745; }
+.warn .dot { background: #c98214; }
+.err  .dot { background: #d6453d; }
 
 .conn-val {
   font-size: 0.95em;
   font-weight: 600;
-  color: #aaa;
+  color: #3a3f45;
   transition: color 0.3s;
 }
-.ok   .conn-val { color: #34c759; }
-.warn .conn-val { color: #ff9500; }
-.err  .conn-val { color: #ff3b30; }
 
 .conn-peer {
   font-size: 0.68em;
@@ -134,17 +165,48 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+@media (max-width: 380px) {
+  .link-flow {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .link-path {
+    display: none;
+  }
+}
 
 /* ── Channels ── */
-.ch-list { padding: 4px 0; }
+.ch-list { padding: 4px 0 8px; }
+.input-block {
+  padding: 6px 0;
+}
+.input-block + .input-block {
+  position: relative;
+  margin-top: 2px;
+  padding-top: 12px;
+}
+.input-block + .input-block::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  background: #f1f1f1;
+}
+.input-block-title {
+  padding: 6px 16px 2px;
+  color: #888;
+  font-size: 0.72em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
 .ch-row {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 7px 16px;
-  border-bottom: 1px solid #f5f5f5;
 }
-.ch-row:last-child { border-bottom: none; }
 .ch-name {
   font-size: 0.75em;
   font-weight: 600;
@@ -199,6 +261,51 @@ body {
 }
 .field-input:focus { border-color: #007aff; background: #fff; }
 .field-input::placeholder { color: #bbb; }
+.field-hint {
+  font-size: 0.72em;
+  color: #999;
+  line-height: 1.45;
+  margin-top: 7px;
+}
+.top-notice {
+  margin: 12px 16px 0;
+  padding: 10px 12px;
+  border: 1px solid #d7e8ff;
+  border-radius: 10px;
+  background: #f4f9ff;
+}
+.top-notice-title {
+  font-size: 0.72em;
+  font-weight: 700;
+  color: #1f5f99;
+  letter-spacing: 0.03em;
+}
+.top-notice-copy {
+  margin-top: 4px;
+  font-size: 0.74em;
+  line-height: 1.5;
+  color: #526371;
+}
+.protocol-summary {
+  padding: 10px 12px;
+  border: 1px solid #e5e5e5;
+  border-radius: 8px;
+  background: #fafafa;
+}
+.seg + .protocol-summary {
+  margin-top: 10px;
+}
+.protocol-name {
+  font-size: 0.88em;
+  font-weight: 700;
+  color: #1d1d1f;
+}
+.protocol-meta {
+  font-size: 0.72em;
+  color: #777;
+  line-height: 1.45;
+  margin-top: 4px;
+}
 
 /* ── Mode toggle ── */
 .seg {
@@ -225,16 +332,29 @@ body {
   color: #1d1d1f;
   box-shadow: 0 1px 3px rgba(0,0,0,0.12);
 }
+.seg input[type="radio"]:disabled + label {
+  color: #b8b8b8;
+  cursor: not-allowed;
+}
+.seg input[type="radio"]:checked:disabled + label {
+  background: #f4f4f4;
+  color: #555;
+  box-shadow: none;
+}
+.output-actions {
+  margin-top: 12px;
+}
+.output-actions .btn {
+  width: 100%;
+}
 
 /* ── Buttons ── */
-.btn-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin: 16px 16px 0;
+.section-actions {
+  padding: 4px 16px 14px;
 }
 .btn {
-  padding: 11px;
+  min-height: 42px;
+  padding: 10px 12px;
   border: none;
   border-radius: 10px;
   font-family: inherit;
@@ -242,10 +362,95 @@ body {
   font-weight: 600;
   cursor: pointer;
   transition: opacity 0.15s;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
 }
 .btn:active { opacity: 0.7; }
-.btn-save  { background: #007aff; color: #fff; }
-.btn-reset { background: #fff; color: #ff3b30; border: 1px solid #ffd0ce; }
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+}
+.btn svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.btn-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.btn-label {
+  line-height: 1.2;
+}
+.btn-title {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  line-height: 1.2;
+}
+.btn-desc {
+  color: #66798a;
+  font-size: 0.82em;
+  font-weight: 400;
+  line-height: 1.35;
+}
+.btn-save  { background: #f2f8ff; color: #0066d6; border: 1px solid #b8d9ff; }
+.btn-save:disabled {
+  background: #f1f1f1;
+  color: #aaa;
+  border-color: #e5e5e5;
+}
+.btn-bind  {
+  width: 100%;
+  min-height: 58px;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  background: #f2f8ff;
+  color: #0066d6;
+  border: 1px solid #b8d9ff;
+}
+.btn-bind:disabled {
+  background: #f1f1f1;
+  color: #999;
+  border-color: #e5e5e5;
+}
+.btn-reset {
+  width: 100%;
+  min-height: 54px;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  background: #fff;
+  color: #0066d6;
+  border: 1px solid #b8d9ff;
+  font-size: 0.8em;
+  font-weight: 500;
+}
+.text-btn {
+  width: 100%;
+  padding: 8px 16px 11px;
+  background: #fff;
+  border: none;
+  color: #666;
+  font-family: inherit;
+  font-size: 0.78em;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+}
+.text-btn:active { opacity: 0.7; }
 
 /* ── Toast ── */
 #toast {
@@ -272,9 +477,7 @@ body {
   align-items: center;
   gap: 8px;
   padding: 10px 16px;
-  border-bottom: 1px solid #f5f5f5;
 }
-.dev-item:last-child { border-bottom: none; }
 .dev-mac {
   font-size: 0.78em;
   font-variant-numeric: tabular-nums;
@@ -292,8 +495,8 @@ body {
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 4px;
-  background: #e8f5e9;
-  color: #34c759;
+  background: #f2f8ff;
+  color: #0066d6;
 }
 .dev-btn {
   font-size: 0.72em;
@@ -306,50 +509,105 @@ body {
 }
 .dev-btn:active { opacity: 0.7; }
 .dev-btn-connect { background: #007aff; color: #fff; }
-.dev-btn-forget { background: #fff0f0; color: #ff3b30; }
+.dev-btn-forget {
+  background: #fff;
+  color: #0066d6;
+  border: 1px solid #b8d9ff;
+}
 </style>
 </head>
 <body>
 
 <div class="header">
   <div>
-    <h1>XC-HT-Bridge</h1>
-    <div class="sub">头追桥接器</div>
-  </div>
-  <div class="header-right">
-    <div id="clock">--:--:--</div>
-    <div class="live-badge">LIVE</div>
+    <div class="title-row">
+      <h1>XC-HT-Bridge</h1>
+      <span class="version-pill" id="fw-version">v--</span>
+    </div>
+    <div class="sub">头追无线中继器</div>
   </div>
 </div>
 
-<!-- 连接状态 -->
+<div class="top-notice">
+  <div class="top-notice-title">配置热点</div>
+  <div class="top-notice-copy">页面保持打开时热点会保持；离开、锁屏或切到后台后约 120 秒自动关闭。绑定 ESP-NOW 时热点会继续保持，关闭后不影响飞行输出。</div>
+</div>
+
+<!-- 链路状态 -->
 <div class="section">
-  <div class="section-title">连接状态</div>
-  <div class="conn-grid">
-    <div class="conn-card" id="ble-card">
-      <div class="conn-label"><span class="dot"></span>BLUETOOTH</div>
+  <div class="section-title">链路状态</div>
+  <div class="relay-summary" id="relay-summary">
+    <div class="relay-state"><span class="dot"></span><span id="relay-val">--</span></div>
+    <div class="relay-action" id="relay-action">正在读取链路状态...</div>
+  </div>
+  <div class="link-flow" id="relay-flow">
+    <div class="link-node" id="ble-card">
+      <div class="conn-label"><span class="dot"></span>BLE 输入</div>
       <div class="conn-val" id="ble-val">--</div>
       <div class="conn-peer" id="ble-peer"></div>
     </div>
-    <div class="conn-card" id="espnow-card">
+    <div class="link-path"><span></span></div>
+    <div class="link-node" id="relay-card">
+      <div class="conn-label"><span class="dot"></span>中继器</div>
+      <div class="conn-val" id="relay-node-val">--</div>
+      <div class="conn-peer" id="relay-rate"></div>
+    </div>
+    <div class="link-path"><span></span></div>
+    <div class="link-node" id="espnow-card">
       <div class="conn-label"><span class="dot"></span>ESP-NOW</div>
       <div class="conn-val" id="espnow-val">--</div>
       <div class="conn-peer" id="espnow-peer"></div>
     </div>
   </div>
+  <div class="section-actions">
+    <button class="btn btn-bind" id="bind-btn" onclick="startBind()">
+      <span class="btn-copy">
+        <span class="btn-title">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 12a6 6 0 0 1 12 0"></path>
+            <path d="M9 12a3 3 0 0 1 6 0"></path>
+            <path d="M12 12h.01"></path>
+            <path d="M12 15v4"></path>
+          </svg>
+          <span class="btn-label" id="bind-label">绑定 ESP-NOW</span>
+        </span>
+        <span class="btn-desc" id="bind-desc">连接接收端，建立无线输出链路</span>
+      </span>
+    </button>
+  </div>
 </div>
 
-<!-- 通道数据 -->
+<!-- 头追输入 -->
 <div class="section">
-  <div class="section-title">通道数据</div>
-  <div class="ch-list" id="channels"></div>
-</div>
-
-<!-- 设备管理 -->
-<div class="section">
-  <div class="section-title">设备管理</div>
-  <div id="dev-list" class="dev-list">
-    <div class="dev-empty">扫描中...</div>
+  <div class="section-title">头追输入</div>
+  <div class="input-block">
+    <div class="input-block-title">设备</div>
+    <div id="dev-list" class="dev-list">
+      <div class="dev-empty">扫描中...</div>
+    </div>
+  </div>
+  <div class="input-block">
+    <div class="input-block-title">通道数据</div>
+    <div class="ch-list" id="channels-main"></div>
+    <button class="text-btn" id="toggle-extra-channels" onclick="toggleExtraChannels()" aria-expanded="false">显示 CH4-CH8 ▾</button>
+    <div class="ch-list" id="channels-extra" hidden></div>
+    <div class="section-actions">
+      <button class="btn btn-reset" onclick="sendBtn('R')">
+        <span class="btn-copy">
+          <span class="btn-title">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4v3"></path>
+              <path d="M12 17v3"></path>
+              <path d="M4 12h3"></path>
+              <path d="M17 12h3"></path>
+              <circle cx="12" cy="12" r="4"></circle>
+            </svg>
+            <span class="btn-label">重置中心点</span>
+          </span>
+          <span class="btn-desc">将当前头追姿态设为新的中心</span>
+        </span>
+      </button>
+    </div>
   </div>
 </div>
 
@@ -357,31 +615,38 @@ body {
 <div class="section">
   <div class="section-title">设置</div>
   <div class="config-body">
-    <div>
-      <div class="field-label">输出模式</div>
+    <div id="output-config">
+      <div class="field-label" id="output-label">输出模式</div>
       <div class="seg">
         <input type="radio" name="mode" id="mode-ppm" value="PPM">
         <label for="mode-ppm">PPM</label>
         <input type="radio" name="mode" id="mode-crsf" value="CRSF">
         <label for="mode-crsf">CRSF</label>
       </div>
+      <div class="protocol-summary" id="output-protocol" hidden>
+        <div class="protocol-name">CRSF / ELRS Backpack</div>
+        <div class="protocol-meta">ESP-NOW 无线输出</div>
+      </div>
+      <div class="field-hint" id="output-hint"></div>
+      <div class="output-actions">
+        <button class="btn btn-save" id="save-output-btn" onclick="saveConfig()">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 3h12l2 2v16H5z"></path>
+            <path d="M8 3v6h8V3"></path>
+            <path d="M8 17h8"></path>
+          </svg>
+          <span>保存输出模式</span>
+        </button>
+      </div>
     </div>
   </div>
-</div>
-
-<div class="btn-row">
-  <button class="btn btn-save" onclick="saveConfig()">保存配置</button>
-  <button class="btn btn-reset" onclick="sendBtn('R')">重置中心点</button>
 </div>
 
 <div id="toast"></div>
 
 <script>
-function tickClock(){
-  var n=new Date(),p=function(v){return String(v).padStart(2,'0');};
-  document.getElementById('clock').textContent=p(n.getHours())+':'+p(n.getMinutes())+':'+p(n.getSeconds());
-}
-setInterval(tickClock,1000); tickClock();
+var deviceCaps={supports_ppm:true,supports_crsf:true};
+var showExtraChannels=false;
 
 function showToast(msg){
   var t=document.getElementById('toast');
@@ -391,29 +656,83 @@ function showToast(msg){
 
 function setCard(id,stateClass,text){
   var c=document.getElementById(id);
-  c.className='conn-card '+stateClass;
+  c.className='link-node '+stateClass;
   c.querySelector('.conn-val').textContent=text;
 }
 
 function bleBadge(d){
-  if(d.connected&&!d.stale) setCard('ble-card','ok','Connected');
-  else if(d.connected&&d.stale) setCard('ble-card','warn','Data Loss');
-  else setCard('ble-card','err','Scanning');
+  if(d.connected&&!d.stale) setCard('ble-card','ok','已连接');
+  else if(d.connected&&d.stale) setCard('ble-card','warn','数据丢失');
+  else setCard('ble-card','err','扫描中');
   document.getElementById('ble-peer').textContent=d.ble_peer||'';
 }
 
 function espnowBadge(e){
   var s=e.state;
-  if(s==='Sending') setCard('espnow-card','ok','Sending');
-  else if(s==='Binding') setCard('espnow-card','warn','Binding...');
-  else if(s==='Send Fail') setCard('espnow-card','err','Send Fail');
-  else setCard('espnow-card','err','No Peer');
+  if(s==='Sending') setCard('espnow-card','ok','发送中');
+  else if(s==='Binding') setCard('espnow-card','warn','绑定中');
+  else if(s==='Send Fail') setCard('espnow-card','err','发送失败');
+  else setCard('espnow-card','err','未绑定');
   document.getElementById('espnow-peer').textContent=e.peer?e.peer:'';
+  updateBindButton(s);
 }
 
-function renderChannels(chs){
+function relayClass(state){
+  if(state==='forwarding') return 'ok';
+  if(state==='output_error'||state==='waiting_ble') return 'err';
+  return 'warn';
+}
+
+function relayBadge(r){
+  var state=r.state||'unknown';
+  var cls=relayClass(state);
+  var summary=document.getElementById('relay-summary');
+  var flow=document.getElementById('relay-flow');
+  summary.className='relay-summary '+cls;
+  flow.className='link-flow '+state;
+  document.getElementById('relay-val').textContent=r.label||'链路状态未知';
+  document.getElementById('relay-action').textContent=r.action||'';
+  setCard('relay-card',cls,r.relay||'--');
+  document.getElementById('relay-rate').textContent=typeof r.rx_hz==='number'&&r.rx_hz>0?(r.rx_hz+'Hz'):'';
+}
+
+function updateBindButton(state){
+  var btn=document.getElementById('bind-btn');
+  var label=document.getElementById('bind-label');
+  var desc=document.getElementById('bind-desc');
+  if(!btn||!label||!desc) return;
+  if(state==='Binding'){
+    btn.disabled=true;
+    label.textContent='绑定中';
+    desc.textContent='等待接收端发送绑定信号';
+  }else if(state==='Sending'){
+    btn.disabled=false;
+    label.textContent='重新绑定 ESP-NOW';
+    desc.textContent='接收端已绑定，必要时可重新建立无线链路';
+  }else if(state==='Send Fail'){
+    btn.disabled=false;
+    label.textContent='重新绑定 ESP-NOW';
+    desc.textContent='输出异常时可重新绑定接收端';
+  }else{
+    btn.disabled=false;
+    label.textContent='绑定 ESP-NOW';
+    desc.textContent='连接接收端，建立无线输出链路';
+  }
+}
+
+function updateFirmwareInfo(info){
+  var el=document.getElementById('fw-version');
+  if(!el||!info) return;
+  var v=String(info.version||'').replace(/^v/i,'');
+  el.textContent=v?'v'+v:'v--';
+  if(info.name||info.idf||info.built){
+    el.title=[info.name||'',info.idf||'',info.built||''].filter(Boolean).join(' · ');
+  }
+}
+
+function renderChannelRows(chs,start,end){
   var html='';
-  for(var i=0;i<chs.length;i++){
+  for(var i=start;i<end&&i<chs.length;i++){
     var v=chs[i];
     var pct=50;
     if(typeof v==='number'&&v>=800&&v<=2200) pct=Math.round((v-800)/14);
@@ -423,26 +742,87 @@ function renderChannels(chs){
       +'<span class="ch-num">'+(typeof v==='number'?v:'--')+'</span>'
       +'</div>';
   }
-  document.getElementById('channels').innerHTML=html;
+  return html;
+}
+
+function renderChannels(chs){
+  document.getElementById('channels-main').innerHTML=renderChannelRows(chs,0,3);
+  var extra=document.getElementById('channels-extra');
+  var toggle=document.getElementById('toggle-extra-channels');
+  extra.innerHTML=renderChannelRows(chs,3,8);
+  extra.hidden=!showExtraChannels;
+  toggle.textContent=showExtraChannels?'隐藏 CH4-CH8 ▴':'显示 CH4-CH8 ▾';
+  toggle.setAttribute('aria-expanded',showExtraChannels?'true':'false');
+}
+
+function toggleExtraChannels(){
+  showExtraChannels=!showExtraChannels;
+  var extra=document.getElementById('channels-extra');
+  var toggle=document.getElementById('toggle-extra-channels');
+  extra.hidden=!showExtraChannels;
+  toggle.textContent=showExtraChannels?'隐藏 CH4-CH8 ▴':'显示 CH4-CH8 ▾';
+  toggle.setAttribute('aria-expanded',showExtraChannels?'true':'false');
+}
+
+function applyOutputCapabilities(d){
+  deviceCaps.supports_ppm=d.supports_ppm!==false;
+  deviceCaps.supports_crsf=d.supports_crsf!==false;
+  var ppm=document.getElementById('mode-ppm');
+  var ppmLabel=document.querySelector('label[for="mode-ppm"]');
+  var crsf=document.getElementById('mode-crsf');
+  var seg=document.querySelector('#output-config .seg');
+  var protocol=document.getElementById('output-protocol');
+  var hint=document.getElementById('output-hint');
+  var label=document.getElementById('output-label');
+  var saveBtn=document.getElementById('save-output-btn');
+  var readonly=!deviceCaps.supports_ppm;
+  ppm.disabled=readonly;
+  crsf.disabled=readonly;
+  ppm.hidden=false;
+  ppmLabel.hidden=false;
+  seg.style.gridTemplateColumns='1fr 1fr';
+  if(!deviceCaps.supports_ppm){
+    crsf.checked=true;
+    seg.hidden=false;
+    seg.style.display='grid';
+    protocol.hidden=false;
+    label.textContent='输出模式';
+    hint.textContent='当前硬件通过 ESP-NOW 无线链路输出 CRSF / ELRS Backpack；PPM 为预留输出能力，此板不支持，输出模式只读。';
+    saveBtn.disabled=true;
+  }else{
+    ppm.disabled=false;
+    crsf.disabled=false;
+    seg.hidden=false;
+    seg.style.display='grid';
+    protocol.hidden=true;
+    label.textContent='输出模式';
+    hint.textContent='ESP-NOW 无线输出始终启用；此处只切换本机 PPM / CRSF 输出。';
+    saveBtn.disabled=false;
+  }
 }
 
 function updateStatus(){
   fetch('/api/status').then(function(r){return r.json();}).then(function(d){
     bleBadge(d);
     if(d.espnow) espnowBadge(d.espnow);
+    if(d.relay) relayBadge(d.relay);
+    if(d.firmware) updateFirmwareInfo(d.firmware);
     if(d.channels) renderChannels(d.channels);
   }).catch(function(){});
 }
 
 function loadConfig(){
   fetch('/api/config').then(function(r){return r.json();}).then(function(d){
+    applyOutputCapabilities(d);
     document.querySelectorAll('input[name="mode"]').forEach(function(r){r.checked=(r.value===d.output_mode);});
+    if(!deviceCaps.supports_ppm) document.getElementById('mode-crsf').checked=true;
   }).catch(function(){});
 }
 
 function saveConfig(){
   var mode=document.querySelector('input[name="mode"]:checked');
-  var body=JSON.stringify({output_mode:mode?mode.value:'PPM'});
+  var fallback=deviceCaps.supports_ppm?'PPM':'CRSF';
+  var body=JSON.stringify({output_mode:mode?mode.value:fallback});
   fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:body})
     .then(function(r){return r.json();})
     .then(function(d){
@@ -461,21 +841,53 @@ function sendBtn(c){
     .then(function(){showToast('已重置中心点');}).catch(function(){});
 }
 
-function connectDev(mac){
-  fetch('/api/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mac:mac})})
-    .then(function(){showToast('正在连接 '+mac);}).catch(function(){});
+function startBind(){
+  var btn=document.getElementById('bind-btn');
+  if(btn) btn.disabled=true;
+  fetch('/api/espnow/bind',{method:'POST'})
+    .then(function(r){return r.json();})
+    .then(function(d){
+      showToast(d.binding?'ESP-NOW 绑定已开启':'ESP-NOW 绑定失败');
+      updateStatus();
+    })
+    .catch(function(){
+      showToast('ESP-NOW 绑定失败');
+      if(btn) btn.disabled=false;
+    });
 }
 
-function forgetDev(mac){
+function connectDev(mac,addrType){
+  fetch('/api/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mac:mac,addr_type:addrType||0})})
+    .then(function(){showToast('正在连接头追 '+mac);}).catch(function(){});
+}
+
+function reselectDev(mac){
+  if(!confirm('将断开当前头追并清除记忆，然后重新扫描设备。是否继续？')) return;
   fetch('/api/forget',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mac:mac})})
-    .then(function(){showToast('已忘记设备');updateDevices();}).catch(function(){});
+    .then(function(r){return r.json();})
+    .then(function(d){
+      if(d.status!=='ok'){
+        showToast('重新选择失败');
+        return;
+      }
+      if(d.disconnected){
+        showToast('已断开，正在重新扫描');
+      }else if(d.removed){
+        showToast('已解除记忆，可重新选择');
+      }else{
+        showToast('设备不在记忆列表中');
+      }
+      updateDevices();
+      updateStatus();
+    })
+    .catch(function(){showToast('重新选择失败');});
 }
 
 function renderDevices(data){
   var el=document.getElementById('dev-list');
   if(!data.scan_results||data.scan_results.length===0){
     var msg=data.scanning?'扫描中...':'未发现设备';
-    if(data.waiting_user) msg='请选择要连接的设备';
+    if(data.waiting_user) msg='请选择要连接的头追设备';
     el.innerHTML='<div class="dev-empty">'+msg+'</div>';
     return;
   }
@@ -487,9 +899,9 @@ function renderDevices(data){
     html+='<div class="dev-rssi">'+d.rssi+' dBm</div>';
     if(d.known){
       html+='<span class="dev-badge">已记忆</span>';
-      html+='<button class="dev-btn dev-btn-forget" onclick="forgetDev(\''+d.mac+'\')">忘记</button>';
+      html+='<button class="dev-btn dev-btn-forget" onclick="reselectDev(\''+d.mac+'\')">重新选择</button>';
     } else {
-      html+='<button class="dev-btn dev-btn-connect" onclick="connectDev(\''+d.mac+'\')">连接</button>';
+      html+='<button class="dev-btn dev-btn-connect" onclick="connectDev(\''+d.mac+'\','+(d.addr_type||0)+')">连接头追</button>';
     }
     html+='</div>';
   }

@@ -5,6 +5,7 @@
 #include "driver/gptimer.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/portmacro.h"
 
 #include <string.h>
 
@@ -18,47 +19,52 @@ static gpio_num_t ppm_gpio = GPIO_NUM_NC;
 static bool ppm_running = false;
 static gptimer_handle_t ppm_gptimer = NULL;
 
-/* PPM state machine */
-static volatile uint16_t ppm_channels[PPM_MAX_CHANNELS];
-static volatile uint8_t ppm_num_channels = PPM_MAX_CHANNELS;
-static volatile uint8_t ppm_step = 0;
-static volatile bool ppm_level = false;
+static portMUX_TYPE ppm_mux = portMUX_INITIALIZER_UNLOCKED;
 
-/* Pre-computed pulse durations for the current frame */
-static volatile uint32_t pulse_durations[PPM_MAX_CHANNELS * 2 + 2]; /* max: sep+ch pairs + sync */
-static volatile uint8_t pulse_count = 0;
+/* Double-buffered pulse durations. ISR reads the active buffer and swaps to
+ * pending data only at a frame boundary. */
+static uint32_t pulse_buffers[2][PPM_MAX_CHANNELS * 2 + 2];
+static volatile uint8_t active_buffer = 0;
+static volatile uint8_t active_pulse_count = 0;
 static volatile uint8_t pulse_index = 0;
+static volatile bool pending_swap = false;
+static uint8_t pending_buffer = 1;
+static uint8_t pending_pulse_count = 0;
 
-static void IRAM_ATTR build_pulse_table(void)
+static void build_pulse_table_from_channels(const uint16_t *channels,
+                                            uint8_t num_channels,
+                                            uint32_t *out_durations,
+                                            uint8_t *out_count)
 {
     uint8_t idx = 0;
     uint32_t total_us = 0;
+    uint8_t count = (num_channels > PPM_MAX_CHANNELS) ? PPM_MAX_CHANNELS : num_channels;
 
-    for (int i = 0; i < ppm_num_channels; i++) {
-        uint16_t ch = ppm_channels[i];
+    for (int i = 0; i < count; i++) {
+        uint16_t ch = channels[i];
         if (ch < 1000) ch = 1000;
         if (ch > 2000) ch = 2000;
 
         /* Separator high */
-        pulse_durations[idx++] = PPM_SEPARATOR_US;
+        out_durations[idx++] = PPM_SEPARATOR_US;
         total_us += PPM_SEPARATOR_US;
 
         /* Channel low */
         uint32_t low_us = ch - PPM_SEPARATOR_US;
-        pulse_durations[idx++] = low_us;
+        out_durations[idx++] = low_us;
         total_us += low_us;
     }
 
     /* Final separator high */
-    pulse_durations[idx++] = PPM_SEPARATOR_US;
+    out_durations[idx++] = PPM_SEPARATOR_US;
     total_us += PPM_SEPARATOR_US;
 
     /* Sync low */
     uint32_t sync_us = PPM_FRAME_PERIOD_US - total_us;
     if (sync_us < 4000) sync_us = 4000;
-    pulse_durations[idx++] = sync_us;
+    out_durations[idx++] = sync_us;
 
-    pulse_count = idx;
+    *out_count = idx;
 }
 
 static bool IRAM_ATTR ppm_alarm_cb(gptimer_handle_t timer, const gptimer_alarm_event_data_t *edata, void *user_ctx)
@@ -73,15 +79,21 @@ static bool IRAM_ATTR ppm_alarm_cb(gptimer_handle_t timer, const gptimer_alarm_e
     }
 
     pulse_index++;
-    if (pulse_index >= pulse_count) {
+    if (pulse_index >= active_pulse_count) {
         pulse_index = 0;
-        /* Rebuild pulse table for next frame with latest channel data */
-        build_pulse_table();
+        if (pending_swap) {
+            portENTER_CRITICAL_ISR(&ppm_mux);
+            active_buffer = pending_buffer;
+            active_pulse_count = pending_pulse_count;
+            pending_buffer = active_buffer ^ 1;
+            pending_swap = false;
+            portEXIT_CRITICAL_ISR(&ppm_mux);
+        }
     }
 
     /* Set next alarm */
     gptimer_alarm_config_t alarm_config = {
-        .alarm_count = edata->alarm_value + pulse_durations[pulse_index],
+        .alarm_count = edata->alarm_value + pulse_buffers[active_buffer][pulse_index],
         .flags.auto_reload_on_alarm = false,
     };
     gptimer_set_alarm_action(timer, &alarm_config);
@@ -104,13 +116,16 @@ void ppm_output_init(gpio_num_t pin)
     gpio_config(&io_conf);
     gpio_set_level(pin, 0);
 
-    /* Initialize channels to center */
+    /* Initialize active pulse table to centered channels. */
+    uint16_t center_channels[PPM_MAX_CHANNELS];
     for (int i = 0; i < PPM_MAX_CHANNELS; i++) {
-        ppm_channels[i] = HT_CHANNEL_CENTER;
+        center_channels[i] = HT_CHANNEL_CENTER;
     }
-
-    /* Build initial pulse table */
-    build_pulse_table();
+    uint8_t initial_pulse_count = 0;
+    build_pulse_table_from_channels(center_channels, PPM_MAX_CHANNELS,
+                                    pulse_buffers[0],
+                                    &initial_pulse_count);
+    active_pulse_count = initial_pulse_count;
     pulse_index = 0;
 
     /* Create GPTimer at 1MHz (1µs resolution) */
@@ -137,7 +152,7 @@ void ppm_output_init(gpio_num_t pin)
 
     /* Set first alarm */
     gptimer_alarm_config_t alarm_config = {
-        .alarm_count = pulse_durations[0],
+        .alarm_count = pulse_buffers[active_buffer][0],
         .flags.auto_reload_on_alarm = false,
     };
     gptimer_set_alarm_action(ppm_gptimer, &alarm_config);
@@ -153,12 +168,17 @@ void ppm_output_update(const uint16_t *channels, uint8_t count)
 {
     if (!ppm_running) return;
 
-    uint8_t num = (count > PPM_MAX_CHANNELS) ? PPM_MAX_CHANNELS : count;
-    for (int i = 0; i < num; i++) {
-        ppm_channels[i] = channels[i];
-    }
-    ppm_num_channels = num;
-    /* Pulse table will be rebuilt at next frame start in the ISR */
+    uint32_t next_durations[PPM_MAX_CHANNELS * 2 + 2];
+    uint8_t next_count = 0;
+    build_pulse_table_from_channels(channels, count, next_durations, &next_count);
+
+    portENTER_CRITICAL(&ppm_mux);
+    uint8_t target = active_buffer ^ 1;
+    memcpy(pulse_buffers[target], next_durations, next_count * sizeof(uint32_t));
+    pending_buffer = target;
+    pending_pulse_count = next_count;
+    pending_swap = true;
+    portEXIT_CRITICAL(&ppm_mux);
 }
 
 void ppm_output_stop(void)

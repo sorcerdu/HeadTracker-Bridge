@@ -30,4 +30,11 @@ menu "HT Receiver Pin Configuration"
         default y if IDF_TARGET_ESP32C3
         default n if IDF_TARGET_ESP32
 
+    config HT_BOARD_ESP32UE
+        bool "ESP32-WROOM-32UE hardware variant"
+        default n
+        help
+            Enable board-specific capabilities for the ESP32-WROOM-32UE
+            hardware variant, including hiding unsupported local PPM output.
+
 endmenu

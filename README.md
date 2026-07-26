@@ -10,14 +10,15 @@ ESP32 无线接收桥，将 [HeadTracker](https://github.com/headtracker/HeadTra
 
 1. 给 Bridge 刷入固件（`pio run -t upload`，非 C3 板卡使用 `pio run -e esp32wroom -t upload`）
 2. 上电，等待 LED 快闪（正在扫描 HeadTracker）
-3. 手机/电脑连接 Wi-Fi `XC-HT-XXXXXX`，密码 `12345678`
-4. 浏览器打开 `10.0.0.1`，确认 BLE 状态为 "Connected"，通道条随头动
-5. 选择输出方式（ESP-NOW / CRSF / PPM），完成遥控器侧接入
+3. 上电后默认进入飞行态，同时短暂开启配置 Wi-Fi 窗口
+4. 需要配置时，手机/电脑连接 Wi-Fi `XC-HT-XXXXXX`，密码 `12345678`
+5. 浏览器打开 `10.0.0.1`，确认 BLE 状态为 "已连接"，通道条随头动
+6. 确认输出方式（ESP-NOW 无线链路始终启用；PPM / CRSF 为本机输出模式），完成遥控器侧接入
 
 **成功判据：**
 - ✅ LED 常亮
-- ✅ Web 显示 "Connected"，通道条随头部运动
-- ✅ ESP-NOW 用户：状态为 "Sending"
+- ✅ Web 显示 "已连接"，通道条随头部运动
+- ✅ ESP-NOW 用户：状态为 "发送中"
 - ✅ PPM/CRSF 用户：遥控器通道监视器中对应通道随头动
 
 ## Features
@@ -25,7 +26,8 @@ ESP32 无线接收桥，将 [HeadTracker](https://github.com/headtracker/HeadTra
 - **BLE 自动连接**：自动扫描 HeadTracker，支持多设备选择和最多 4 个已知设备记忆
 - **ELRS 无线头追**：通过 ESP-NOW Backpack 发送 Pan/Tilt/Roll 三轴头追数据
 - **有线协议输出**：支持 CRSF UART 和 PPM 教练口，覆盖 ELRS 与非 ELRS 使用场景
-- **Web 配置界面**：手机或电脑连接 `XC-HT-XXXXXX` 后访问 `10.0.0.1` 即可配置
+- **Web 配置界面**：上电后 120 秒内连接 `XC-HT-XXXXXX` 并访问 `10.0.0.1` 即可配置；无人访问或页面离开后会自动关闭 AP
+- **链路状态监视**：页面展示 BLE 输入 → 中继器 → ESP-NOW 输出的完整转发状态，并显示项目版本号
 - **Failsafe 回中**：数据丢失后自动回中，降低失控风险
 
 ## 项目背景
@@ -115,10 +117,11 @@ Bridge 利用 ELRS TX 模块内置的 ESP Backpack 功能，通过 ESP-NOW 协�
 **配对流程：**
 
 1. 在 ELRS TX 模块上进入 Backpack 绑定模式（通过 Lua 脚本：`Backpack` → `Bind`）
-2. 将 Bridge 在 30 秒内快速重启 3 次，Bridge 进入绑定模式（可通过 Web 界面 ESP-NOW 状态显示 "Binding" 或串口日志 "Entering binding mode" 确认）
-3. 两端自动完成 ESP-NOW 配对，绑定成功后 Bridge 自动重启
-4. 后续上电即自动连接，无需重复绑定
-5. 绑定窗口超时时间为 2 分钟，超时未成功则自动退出绑定模式
+2. Bridge 上电后 120 秒内连接其配置 Wi-Fi 并打开 `10.0.0.1`
+3. 点击 "绑定 ESP-NOW" 打开 ESP-NOW 绑定窗口（可通过 Web 界面 ESP-NOW 状态显示 "绑定中" 或串口日志 "Entering binding mode" 确认）
+4. 两端自动完成 ESP-NOW 配对，绑定成功后 Bridge 自动重启
+5. 后续上电即自动连接，无需重复绑定
+6. 绑定窗口超时时间为 2 分钟，超时未成功则自动退出绑定模式
 
 > **Wi-Fi 通道限制：** Bridge 的 AP 和 ESP-NOW 固定使用 Wi-Fi channel 1（ELRS Backpack 默认通道）。如果你的 TX Backpack 修改过通道，需在代码中同步修改 `ESPNOW_WIFI_CHANNEL`。
 
@@ -182,7 +185,7 @@ Bridge 利用 ELRS TX 模块内置的 ESP Backpack 功能，通过 ESP-NOW 协�
 | 延迟 | 中（WiFi 调度 + 共存开销，实测约 27 Hz） | 低 | 低 |
 | 适合谁 | ELRS 用户，追求无线简洁 | 有 CRSF 接口的设备 | 非 ELRS 用户，通用方案 |
 
-输出模式（PPM / CRSF）通过 Web 界面切换，保存后设备自动重启生效（PPM/CRSF 仅在启动时初始化）。ESP-NOW 转发始终并行工作，不受 PPM/CRSF 选择影响——也就是说，你可以同时使用 ESP-NOW 无线 + PPM/CRSF 有线输出。
+输出模式（PPM / CRSF）通过 Web 界面切换，保存后设备自动重启生效（PPM/CRSF 仅在启动时初始化）。ESP-NOW / ELRS Backpack 无线输出始终并行工作，不受 PPM/CRSF 选择影响。对于 ESP32-WROOM-32UE 当前硬件版本，PPM 会在 Web 页面中保留展示，但标记为不支持并以只读状态呈现，实际输出固定使用 CRSF / ESP-NOW。
 
 > **关于 ESP-NOW 通道数据说明：** ESP-NOW 通过 ELRS Backpack SET_PTR 协议发送 3 轴头追数据（Pan/Tilt/Roll），这是 ELRS Head Tracking 的标准接口，不同于 PPM/CRSF 的完整 8 通道输出。如果你需要完整 8 通道数据输出，请使用 PPM 教练口或 CRSF 有线方式。
 
@@ -193,8 +196,11 @@ Bridge 利用 ELRS TX 模块内置的 ESP Backpack 功能，通过 ESP-NOW 协�
 | ESP32-C3 | `esp32c3` | GPIO 10 | GPIO 3 | GPIO 8 (低有效) |
 | ESP32 WROVER | `esp32` | GPIO 25 | GPIO 17 | GPIO 2 |
 | ESP32 WROOM | `esp32wroom` | GPIO 25 | GPIO 17 | GPIO 2 |
+| ESP32-WROOM-32UE | `esp32ue` | 不支持 | GPIO 17 | GPIO 2 |
 
 所有引脚可通过 `pio run -e <env> -t menuconfig` → "HT Receiver Pin Configuration" 修改。
+
+> **ESP32-WROOM-32UE 说明：** 当前外置天线版本以 CRSF 有线输出和 ESP-NOW 无线输出为目标，Web 页面仍会显示 PPM 能力位，便于理解完整功能边界，但不会允许切换到 PPM。
 
 ## 编译 & 烧录
 
@@ -212,6 +218,9 @@ pio run
 # 指定目标芯片
 pio run -e esp32wroom
 
+# ESP32-WROOM-32UE / 外置天线版本
+pio run -e esp32ue
+
 # 编译并烧录
 pio run -t upload
 
@@ -221,7 +230,9 @@ pio device monitor
 
 ## Web 配置界面
 
-上电后 Bridge 自动创建 Wi-Fi 热点：
+Bridge 默认进入飞行态，同时在上电后短暂开启配置 Wi-Fi。若 120 秒内没有访问 Web 页面，配置 AP 会自动关闭，只保留 STA 用于 ESP-NOW；若页面已打开，则在 HTTP 请求停止 120 秒后关闭 AP。ESP-NOW 绑定窗口需要在配置页面中手动开启，绑定期间 AP 不会自动关闭。
+
+启动配置窗口内 Bridge 创建 Wi-Fi 热点：
 
 - SSID: `XC-HT-XXXXXX`（后缀为设备 MAC 后 3 字节）
 - 密码: `12345678`
@@ -229,11 +240,17 @@ pio device monitor
 
 Web 界面功能：
 - 扫描附近 HeadTracker 设备并绑定
-- 忘记已记忆的 HeadTracker 设备
-- 切换输出模式（PPM / CRSF），保存后设备自动重启生效
+- 忘记当前 HeadTracker 设备，并回到用户选择流程
+- 切换本机输出模式（支持 PPM 的硬件显示 PPM / CRSF；ESP32-WROOM-32UE 显示 PPM 为不支持/只读），保存后设备自动重启生效
 - 重置中心点（通过 BLE 发送校准指令）
-- 实时通道数据监视
-- 查看 ESP-NOW Backpack 状态
+- 手动开启 ESP-NOW Backpack 绑定窗口
+- 查看 BLE 输入、中继器和 ESP-NOW 输出的链路状态
+- 实时通道数据监视（默认显示通道 1–3，可展开查看通道 4–8）
+- 查看项目版本号（版本值来自顶层 `CMakeLists.txt` 的 `PROJECT_VER`）
+
+### 配置热点与 ESP-NOW 共存
+
+配置 AP 和 ESP-NOW 固定工作在同一 Wi-Fi 通道。为了避免接收端未开机时 ESP-NOW 失败发送过密、影响手机发现热点，Bridge 在配置 AP 打开且近期没有 ESP-NOW ACK 时会降为低频探测；一旦收到 ACK 或配置 AP 关闭，恢复正常转发节奏。串口状态日志会包含 `ap`、`skip`、`in_flight` 等字段，便于判断当前 AP 生命周期和发送背压状态。
 
 ## LED 状态指示
 
@@ -258,16 +275,25 @@ Web 界面功能：
 │   ├── main.c              # 入口与输出任务
 │   ├── ble_client.*        # BLE GATT 客户端
 │   ├── ble_scanner.*       # BLE 扫描与自动连接策略
+│   ├── ble_connect_gate.*  # BLE 自动/手动连接互斥保护
+│   ├── ble_device_memory.* # 已知 HeadTracker 设备记忆
+│   ├── ble_gatt_helpers.*  # BLE GATT 发现与订阅辅助逻辑
 │   ├── channel_store.*     # 通道数据存储与订阅
 │   ├── frame_decoder.*     # BLE 帧解码
 │   ├── ppm_output.*        # PPM 信号生成（GPTimer 硬件定时）
 │   ├── crsf_output.*       # CRSF UART 输出
 │   ├── espnow_backpack.*   # ESP-NOW Backpack 转发
+│   ├── espnow_status.*     # ESP-NOW 状态文案与日志辅助
+│   ├── espnow_tx_*.h       # ESP-NOW 发送节流与背压策略
+│   ├── config_ap_lifecycle.* # 配置 AP 启动窗口与空闲关闭策略
 │   ├── config_manager.*    # NVS 配置持久化
+│   ├── output_*.h/c        # 输出能力、时序与 failsafe 保护
+│   ├── relay_status.*      # Web 链路状态推导
 │   ├── wifi_ap.*           # Wi-Fi AP
 │   ├── http_server.*       # Web 配置服务器
 │   ├── led_status.*        # LED 状态机
 │   └── web/index.html      # Web 界面
+├── test/                   # 可用 host cc 编译的策略/状态单元测试
 ├── platformio.ini          # PlatformIO 构建配置
 ├── partitions.csv          # Flash 分区表
 └── sdkconfig.*             # ESP-IDF 各芯片配置

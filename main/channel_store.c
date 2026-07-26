@@ -3,6 +3,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include <limits.h>
 #include <string.h>
 
 static const char *TAG = "channel_store";
@@ -91,6 +92,43 @@ void channel_store_get(uint16_t *out_channels, uint8_t count)
     }
 
     xSemaphoreGive(s_mutex);
+}
+
+void channel_store_get_snapshot(uint16_t *out_channels,
+                                uint8_t count,
+                                bool *has_data,
+                                int64_t *age_us)
+{
+    if (out_channels == NULL || count == 0) {
+        return;
+    }
+
+    uint8_t n = (count > HT_NUM_CHANNELS) ? HT_NUM_CHANNELS : count;
+
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+
+    for (uint8_t i = 0; i < n; i++) {
+        if (s_store.override_mask & (1u << i)) {
+            out_channels[i] = s_store.channels[i];
+        } else {
+            out_channels[i] = HT_CHANNEL_CENTER;
+        }
+    }
+
+    bool local_has_data = s_store.has_data;
+    int64_t local_age_us = INT64_MAX;
+    if (local_has_data) {
+        local_age_us = esp_timer_get_time() - s_store.last_update_us;
+    }
+
+    xSemaphoreGive(s_mutex);
+
+    if (has_data) {
+        *has_data = local_has_data;
+    }
+    if (age_us) {
+        *age_us = local_age_us;
+    }
 }
 
 bool channel_store_is_stale(int64_t timeout_us)

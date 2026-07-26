@@ -15,7 +15,13 @@ typedef enum {
  * Initialize ESP-NOW and start the backpack receiver.
  * Must be called after wifi_ap_init().
  */
-void espnow_backpack_init(void);
+void espnow_backpack_init(bool start_binding);
+
+/**
+ * Start the ELRS Backpack binding window explicitly.
+ * Returns false if ESP-NOW is not initialized.
+ */
+bool espnow_backpack_start_binding(void);
 
 /**
  * Return true if currently in binding mode.

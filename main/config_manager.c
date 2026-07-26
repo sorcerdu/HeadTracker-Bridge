@@ -1,4 +1,5 @@
 #include "config_manager.h"
+#include "output_capabilities.h"
 
 #include <string.h>
 #include "nvs_flash.h"
@@ -30,6 +31,7 @@ void config_manager_load(receiver_config_t *cfg)
     if (nvs_get_u8(s_nvs_handle, "output_mode", &mode) == ESP_OK) {
         cfg->output_mode = (output_mode_t)mode;
     }
+    cfg->output_mode = output_capabilities_normalize_mode(cfg->output_mode);
 
     /* Read mac_filter */
     size_t mac_len = sizeof(cfg->mac_filter);
@@ -46,7 +48,8 @@ void config_manager_save(const receiver_config_t *cfg)
 {
     esp_err_t err;
 
-    err = nvs_set_u8(s_nvs_handle, "output_mode", (uint8_t)cfg->output_mode);
+    output_mode_t output_mode = output_capabilities_normalize_mode(cfg->output_mode);
+    err = nvs_set_u8(s_nvs_handle, "output_mode", (uint8_t)output_mode);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to save output_mode: %s", esp_err_to_name(err));
     }
@@ -96,32 +99,6 @@ bool config_manager_load_peer_mac(uint8_t mac[6])
         if (mac[i] != 0) return true;
     }
     return false;
-}
-
-/* ------------------------------------------------------------------ */
-/* Boot counter                                                         */
-/* ------------------------------------------------------------------ */
-
-uint8_t config_manager_get_boot_count(void)
-{
-    uint8_t count = 0;
-    nvs_get_u8(s_nvs_handle, "boot_cnt", &count);
-    return count;
-}
-
-void config_manager_set_boot_count(uint8_t count)
-{
-    esp_err_t err = nvs_set_u8(s_nvs_handle, "boot_cnt", count);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to save boot_cnt: %s", esp_err_to_name(err));
-        return;
-    }
-    nvs_commit(s_nvs_handle);
-}
-
-void config_manager_reset_boot_count(void)
-{
-    config_manager_set_boot_count(0);
 }
 
 /* ------------------------------------------------------------------ */

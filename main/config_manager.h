@@ -68,23 +68,4 @@ void config_manager_save_peer_mac(const uint8_t mac[6]);
  */
 bool config_manager_load_peer_mac(uint8_t mac[6]);
 
-/* ------------------------------------------------------------------ */
-/* ESP-NOW backpack: boot counter (used for binding trigger)            */
-/* ------------------------------------------------------------------ */
-
-/**
- * Return the current boot counter value (0 if never set).
- */
-uint8_t config_manager_get_boot_count(void);
-
-/**
- * Persist a new boot counter value.
- */
-void config_manager_set_boot_count(uint8_t count);
-
-/**
- * Reset the boot counter to 0 and commit.
- */
-void config_manager_reset_boot_count(void);
-
 #endif /* CONFIG_MANAGER_H */

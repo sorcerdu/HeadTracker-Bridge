@@ -1,22 +1,67 @@
 #include "http_server.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include "esp_app_desc.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "config_manager.h"
+#include "output_capabilities.h"
 #include "channel_store.h"
+#include "output_timing.h"
+#include "relay_status.h"
 #include "ble_client.h"
+#include "ble_device_memory.h"
 #include "ble_scanner.h"
 #include "espnow_backpack.h"
 
 static const char *TAG = "http_server";
+static volatile bool s_has_activity = false;
+static volatile uint32_t s_last_activity_ms = 0;
+static uint32_t s_rate_last_ms = 0;
+static uint32_t s_rate_last_count = 0;
+static uint32_t s_ble_rx_hz = 0;
 
 #include "web_page_gen.h"
 
+static uint32_t now_ms(void)
+{
+    return (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
+}
+
+static void mark_http_activity(void)
+{
+    s_last_activity_ms = now_ms();
+    s_has_activity = true;
+}
+
+static uint32_t estimate_ble_rx_hz(uint32_t current_ms)
+{
+    uint32_t count = channel_store_get_update_count();
+    if (s_rate_last_ms == 0) {
+        s_rate_last_ms = current_ms;
+        s_rate_last_count = count;
+        return 0;
+    }
+
+    uint32_t elapsed_ms = current_ms - s_rate_last_ms;
+    if (elapsed_ms >= 500) {
+        uint32_t delta = count - s_rate_last_count;
+        s_ble_rx_hz = (delta * 1000U + elapsed_ms / 2U) / elapsed_ms;
+        s_rate_last_ms = current_ms;
+        s_rate_last_count = count;
+    }
+
+    return s_ble_rx_hz;
+}
+
 static esp_err_t root_get_handler(httpd_req_t *req)
 {
+    mark_http_activity();
     httpd_resp_set_type(req, "text/html");
     httpd_resp_send(req, INDEX_HTML, INDEX_HTML_LEN);
     return ESP_OK;
@@ -24,10 +69,13 @@ static esp_err_t root_get_handler(httpd_req_t *req)
 
 static esp_err_t api_status_get_handler(httpd_req_t *req)
 {
+    mark_http_activity();
+    uint32_t current_ms = now_ms();
     uint16_t channels[HT_NUM_CHANNELS];
     channel_store_get(channels, HT_NUM_CHANNELS);
     bool connected = ble_client_is_connected();
-    bool stale = channel_store_is_stale(500000);
+    bool stale = channel_store_is_stale(OUTPUT_STALE_TIMEOUT_US);
+    uint32_t ble_rx_hz = estimate_ble_rx_hz(current_ms);
 
     /* BLE state string */
     const char *ble_state;
@@ -40,8 +88,9 @@ static esp_err_t api_status_get_handler(httpd_req_t *req)
     }
 
     /* ESP-NOW state string */
+    espnow_state_t espnow_state_value = espnow_backpack_get_state();
     const char *espnow_state;
-    switch (espnow_backpack_get_state()) {
+    switch (espnow_state_value) {
         case ESPNOW_STATE_NO_PEER:   espnow_state = "No Peer";   break;
         case ESPNOW_STATE_BINDING:   espnow_state = "Binding";   break;
         case ESPNOW_STATE_SENDING:   espnow_state = "Sending";   break;
@@ -49,10 +98,16 @@ static esp_err_t api_status_get_handler(httpd_req_t *req)
         default:                     espnow_state = "Unknown";   break;
     }
 
-    char buf[384];
+    relay_status_view_t relay = relay_status_derive(connected, stale, espnow_state_value);
+    const esp_app_desc_t *app = esp_app_get_description();
+
+    char buf[1280];
     int len = snprintf(buf, sizeof(buf),
         "{\"connected\":%s,\"stale\":%s,\"state\":\"%s\",\"ble_peer\":\"%s\","
         "\"espnow\":{\"state\":\"%s\",\"peer\":\"%s\"},"
+        "\"relay\":{\"state\":\"%s\",\"label\":\"%s\",\"input\":\"%s\","
+        "\"relay\":\"%s\",\"output\":\"%s\",\"action\":\"%s\",\"rx_hz\":%lu},"
+        "\"firmware\":{\"name\":\"%s\",\"version\":\"%s\",\"idf\":\"%s\",\"built\":\"%s %s\"},"
         "\"channels\":[%u,%u,%u,%u,%u,%u,%u,%u]}",
         connected ? "true" : "false",
         stale ? "true" : "false",
@@ -60,6 +115,18 @@ static esp_err_t api_status_get_handler(httpd_req_t *req)
         ble_client_get_peer_str(),
         espnow_state,
         espnow_backpack_get_peer_str(),
+        relay.code,
+        relay.label,
+        relay.input,
+        relay.relay,
+        relay.output,
+        relay.action,
+        (unsigned long)ble_rx_hz,
+        app->project_name,
+        app->version,
+        app->idf_ver,
+        app->date,
+        app->time,
         channels[0], channels[1], channels[2], channels[3],
         channels[4], channels[5], channels[6], channels[7]);
 
@@ -70,6 +137,7 @@ static esp_err_t api_status_get_handler(httpd_req_t *req)
 
 static esp_err_t api_config_get_handler(httpd_req_t *req)
 {
+    mark_http_activity();
     receiver_config_t cfg;
     config_manager_load(&cfg);
 
@@ -80,11 +148,14 @@ static esp_err_t api_config_get_handler(httpd_req_t *req)
                  cfg.mac_filter[3], cfg.mac_filter[4], cfg.mac_filter[5]);
     }
 
-    char buf[128];
+    char buf[192];
     int len = snprintf(buf, sizeof(buf),
-        "{\"output_mode\":\"%s\",\"mac_filter\":\"%s\"}",
+        "{\"output_mode\":\"%s\",\"mac_filter\":\"%s\","
+        "\"supports_ppm\":%s,\"supports_crsf\":%s}",
         cfg.output_mode == OUTPUT_MODE_PPM ? "PPM" : "CRSF",
-        mac_str);
+        mac_str,
+        OUTPUT_CAPABILITY_PPM ? "true" : "false",
+        OUTPUT_CAPABILITY_CRSF ? "true" : "false");
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, buf, len);
@@ -121,6 +192,22 @@ static bool json_get_string(const char *json, const char *key, char *out, size_t
     return true;
 }
 
+static bool json_get_uint8(const char *json, const char *key, uint8_t *out)
+{
+    char pattern[64];
+    snprintf(pattern, sizeof(pattern), "\"%s\"", key);
+    const char *p = strstr(json, pattern);
+    if (!p) return false;
+    p += strlen(pattern);
+    while (*p == ' ' || *p == ':') p++;
+    if (*p < '0' || *p > '9') return false;
+    char *end = NULL;
+    unsigned long value = strtoul(p, &end, 10);
+    if (end == p || value > 255) return false;
+    *out = (uint8_t)value;
+    return true;
+}
+
 static void restart_timer_cb(void *arg)
 {
     esp_restart();
@@ -128,6 +215,7 @@ static void restart_timer_cb(void *arg)
 
 static esp_err_t api_config_post_handler(httpd_req_t *req)
 {
+    mark_http_activity();
     char buf[256];
     int received = httpd_req_recv(req, buf, sizeof(buf) - 1);
     if (received <= 0) {
@@ -146,6 +234,7 @@ static esp_err_t api_config_post_handler(httpd_req_t *req)
         } else {
             cfg.output_mode = OUTPUT_MODE_PPM;
         }
+        cfg.output_mode = output_capabilities_normalize_mode(cfg.output_mode);
     }
     if (json_get_string(buf, "mac_filter", val, sizeof(val))) {
         if (strlen(val) == 0) {
@@ -175,6 +264,7 @@ static esp_err_t api_config_post_handler(httpd_req_t *req)
 
 static esp_err_t api_button_post_handler(httpd_req_t *req)
 {
+    mark_http_activity();
     char buf[32];
     int received = httpd_req_recv(req, buf, sizeof(buf) - 1);
     if (received <= 0) {
@@ -195,12 +285,27 @@ static esp_err_t api_button_post_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+static esp_err_t api_espnow_bind_post_handler(httpd_req_t *req)
+{
+    mark_http_activity();
+    bool started = espnow_backpack_start_binding();
+
+    httpd_resp_set_type(req, "application/json");
+    if (started) {
+        httpd_resp_sendstr(req, "{\"status\":\"ok\",\"binding\":true}");
+    } else {
+        httpd_resp_sendstr(req, "{\"status\":\"error\",\"binding\":false}");
+    }
+    return ESP_OK;
+}
+
 /* ------------------------------------------------------------------ */
 /* Device management endpoints                                          */
 /* ------------------------------------------------------------------ */
 
 static esp_err_t api_devices_get_handler(httpd_req_t *req)
 {
+    mark_http_activity();
     scan_result_list_t results;
     ble_scanner_get_results(&results);
 
@@ -217,13 +322,15 @@ static esp_err_t api_devices_get_handler(httpd_req_t *req)
 
     for (int i = 0; i < results.count && pos < (int)sizeof(buf) - 80; i++) {
         if (i > 0) buf[pos++] = ',';
+        bool known_result = ble_device_memory_contains(&known, results.items[i].mac);
         pos += snprintf(buf + pos, sizeof(buf) - pos,
-            "{\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\",\"rssi\":%d,\"known\":%s}",
+            "{\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\",\"addr_type\":%u,\"rssi\":%d,\"known\":%s}",
             results.items[i].mac[0], results.items[i].mac[1],
             results.items[i].mac[2], results.items[i].mac[3],
             results.items[i].mac[4], results.items[i].mac[5],
+            results.items[i].addr_type,
             results.items[i].rssi,
-            results.items[i].is_known ? "true" : "false");
+            known_result ? "true" : "false");
     }
 
     pos += snprintf(buf + pos, sizeof(buf) - pos, "],\"known_devices\":[");
@@ -245,6 +352,7 @@ static esp_err_t api_devices_get_handler(httpd_req_t *req)
 
 static esp_err_t api_connect_post_handler(httpd_req_t *req)
 {
+    mark_http_activity();
     char buf[64];
     int received = httpd_req_recv(req, buf, sizeof(buf) - 1);
     if (received <= 0) {
@@ -261,7 +369,9 @@ static esp_err_t api_connect_post_handler(httpd_req_t *req)
         return ESP_OK;
     }
 
-    ble_scanner_connect_by_mac(mac);
+    uint8_t addr_type = 0;
+    json_get_uint8(buf, "addr_type", &addr_type);
+    ble_scanner_connect_by_addr_type(mac, addr_type);
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, "{\"status\":\"ok\"}");
@@ -270,6 +380,7 @@ static esp_err_t api_connect_post_handler(httpd_req_t *req)
 
 static esp_err_t api_forget_post_handler(httpd_req_t *req)
 {
+    mark_http_activity();
     char buf[64];
     int received = httpd_req_recv(req, buf, sizeof(buf) - 1);
     if (received <= 0) {
@@ -280,12 +391,23 @@ static esp_err_t api_forget_post_handler(httpd_req_t *req)
 
     char mac_str[20];
     uint8_t mac[6];
-    if (json_get_string(buf, "mac", mac_str, sizeof(mac_str)) && parse_mac(mac_str, mac)) {
-        config_manager_remove_known_device(mac);
+    if (!json_get_string(buf, "mac", mac_str, sizeof(mac_str)) || !parse_mac(mac_str, mac)) {
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"error\",\"msg\":\"invalid mac\"}");
+        return ESP_OK;
     }
 
+    bool removed = config_manager_remove_known_device(mac);
+    ble_scanner_forget_known_device(mac);
+    bool disconnected = ble_client_forget_device(mac);
+
     httpd_resp_set_type(req, "application/json");
-    httpd_resp_sendstr(req, "{\"status\":\"ok\"}");
+    char resp[80];
+    int len = snprintf(resp, sizeof(resp),
+                       "{\"status\":\"ok\",\"removed\":%s,\"disconnected\":%s}",
+                       removed ? "true" : "false",
+                       disconnected ? "true" : "false");
+    httpd_resp_send(req, resp, len);
     return ESP_OK;
 }
 
@@ -315,6 +437,9 @@ void http_server_start(void)
     const httpd_uri_t uri_button = {
         .uri = "/api/button", .method = HTTP_POST, .handler = api_button_post_handler
     };
+    const httpd_uri_t uri_espnow_bind = {
+        .uri = "/api/espnow/bind", .method = HTTP_POST, .handler = api_espnow_bind_post_handler
+    };
     const httpd_uri_t uri_devices = {
         .uri = "/api/devices", .method = HTTP_GET, .handler = api_devices_get_handler
     };
@@ -330,9 +455,20 @@ void http_server_start(void)
     httpd_register_uri_handler(server, &uri_config_get);
     httpd_register_uri_handler(server, &uri_config_post);
     httpd_register_uri_handler(server, &uri_button);
+    httpd_register_uri_handler(server, &uri_espnow_bind);
     httpd_register_uri_handler(server, &uri_devices);
     httpd_register_uri_handler(server, &uri_connect);
     httpd_register_uri_handler(server, &uri_forget);
 
     ESP_LOGI(TAG, "HTTP server started");
+}
+
+bool http_server_has_activity(void)
+{
+    return s_has_activity;
+}
+
+uint32_t http_server_last_activity_ms(void)
+{
+    return s_last_activity_ms;
 }

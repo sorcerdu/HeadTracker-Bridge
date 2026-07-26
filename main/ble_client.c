@@ -3,6 +3,8 @@
 #include "frame_decoder.h"
 #include "channel_store.h"
 #include "config_manager.h"
+#include "ble_connect_gate.h"
+#include "ble_gatt_helpers.h"
 
 #include <string.h>
 #include "esp_log.h"
@@ -44,6 +46,7 @@ typedef enum {
 /* Module state */
 static uint16_t s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
 static bool s_connected = false;
+static ble_connect_gate_t s_connect_gate;
 static disc_state_t s_disc_state = DISC_STATE_IDLE;
 
 /* Service handle range */
@@ -54,6 +57,8 @@ static uint16_t s_svc_end_handle = 0;
 static uint16_t s_chr_fff6_val_handle = 0;
 static uint16_t s_chr_aff1_val_handle = 0;
 static uint16_t s_chr_aff2_val_handle = 0;
+static bool s_chr_fff6_cccd_found = false;
+static bool s_chr_aff1_cccd_found = false;
 
 /* Frame decoder instance */
 static frame_decoder_t s_frame_decoder;
@@ -61,6 +66,8 @@ static frame_decoder_t s_frame_decoder;
 /* MAC filter saved for reconnect */
 static uint8_t s_saved_mac_filter[6];
 static bool s_saved_mac_filter_set = false;
+static bool s_auto_remember_enabled = true;
+static bool s_user_selection_scan_after_disconnect = false;
 
 /* Reconnect timer */
 static esp_timer_handle_t s_reconnect_timer = NULL;
@@ -88,6 +95,7 @@ static void ble_client_on_sync(void)
 static void ble_client_on_reset(int reason)
 {
     ESP_LOGW(TAG, "NimBLE host reset: %d", reason);
+    ble_connect_gate_mark_idle(&s_connect_gate);
 }
 
 static void ble_host_task(void *param)
@@ -101,6 +109,14 @@ static void ble_host_task(void *param)
 static void reconnect_timer_cb(void *arg)
 {
     ESP_LOGI(TAG, "Reconnecting: restarting scan");
+    if (s_user_selection_scan_after_disconnect) {
+        known_device_list_t known;
+        s_user_selection_scan_after_disconnect = false;
+        config_manager_load_known_devices(&known);
+        ble_scanner_start_user_selection(&known);
+        return;
+    }
+
     if (s_saved_mac_filter_set) {
         ble_scanner_start(s_saved_mac_filter);
     } else {
@@ -117,11 +133,12 @@ static int ble_client_gap_event(struct ble_gap_event *event, void *arg)
         if (event->connect.status == 0) {
             s_conn_handle = event->connect.conn_handle;
             s_connected = true;
+            ble_connect_gate_mark_connected(&s_connect_gate);
             ESP_LOGI(TAG, "Connected, handle=%d", s_conn_handle);
 
             /* Remember this device for auto-reconnect */
             struct ble_gap_conn_desc desc;
-            if (ble_gap_conn_find(s_conn_handle, &desc) == 0) {
+            if (s_auto_remember_enabled && ble_gap_conn_find(s_conn_handle, &desc) == 0) {
                 config_manager_add_known_device(desc.peer_id_addr.val);
             }
 
@@ -142,6 +159,7 @@ static int ble_client_gap_event(struct ble_gap_event *event, void *arg)
             ESP_LOGW(TAG, "Connection failed: %d", event->connect.status);
             s_connected = false;
             s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+            ble_connect_gate_mark_idle(&s_connect_gate);
             /* Restart scan after delay */
             esp_timer_start_once(s_reconnect_timer, RECONNECT_DELAY_MS * 1000);
         }
@@ -152,6 +170,7 @@ static int ble_client_gap_event(struct ble_gap_event *event, void *arg)
         s_connected = false;
         s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
         s_disc_state = DISC_STATE_IDLE;
+        ble_connect_gate_mark_idle(&s_connect_gate);
         /* Restart scan after delay */
         esp_timer_start_once(s_reconnect_timer, RECONNECT_DELAY_MS * 1000);
         break;
@@ -295,6 +314,7 @@ static int on_dsc_disc_fff6(uint16_t conn_handle, const struct ble_gatt_error *e
         ble_uuid16_t cccd_uuid = BLE_UUID16_INIT(BLE_GATT_DSC_CLT_CFG_UUID16);
         if (ble_uuid_cmp(&dsc->uuid.u, &cccd_uuid.u) == 0) {
             ESP_LOGI(TAG, "Found CCCD for 0xFFF6, handle=%d", dsc->handle);
+            s_chr_fff6_cccd_found = true;
             subscribe_to_chr(dsc->handle);
         } else {
             char uuid_str[40];
@@ -302,18 +322,18 @@ static int on_dsc_disc_fff6(uint16_t conn_handle, const struct ble_gatt_error *e
             ESP_LOGI(TAG, "FFF6 dsc: %s handle=%d", uuid_str, dsc->handle);
         }
     } else if (error->status == BLE_HS_EDONE) {
-        /* Move on to AFF1 descriptors */
-        /* The CCCD was not found via descriptor discovery.
-         * Based on the GATT table layout, try handle after the last found descriptor.
-         * FFF6 val=18, next found dsc is 0x2803 at handle 20 (next char declaration).
-         * So CCCD must be at handle 19 OR the descriptor discovery skipped it.
-         * Try handle 20 as an alternative - it might be that Zephyr's GATT table
-         * puts the CCCD at a different offset than expected.
-         * Actually, let's try BOTH 19 and 20 to see which one triggers notifications.
-         */
-        ESP_LOGI(TAG, "Subscribing to FFF6 CCCD at handle 19 AND 20");
-        subscribe_to_chr(s_chr_fff6_val_handle + 1); /* handle 19 */
-        subscribe_to_chr(s_chr_fff6_val_handle + 2); /* handle 20 */
+        if (!s_chr_fff6_cccd_found) {
+            uint16_t candidates[2];
+            uint16_t descriptor_end = ble_gatt_descriptor_end_before_next_value(
+                s_svc_end_handle, s_chr_aff1_val_handle);
+            size_t count = ble_gatt_cccd_fallback_candidates(
+                s_chr_fff6_val_handle, descriptor_end, candidates, 2);
+            ESP_LOGW(TAG, "FFF6 CCCD not discovered, trying %u fallback handle(s)",
+                     (unsigned)count);
+            for (size_t i = 0; i < count; i++) {
+                subscribe_to_chr(candidates[i]);
+            }
+        }
         
         if (s_chr_aff1_val_handle != 0) {
             discover_descriptors_aff1();
@@ -335,6 +355,7 @@ static int on_dsc_disc_aff1(uint16_t conn_handle, const struct ble_gatt_error *e
         ble_uuid16_t cccd_uuid = BLE_UUID16_INIT(BLE_GATT_DSC_CLT_CFG_UUID16);
         if (ble_uuid_cmp(&dsc->uuid.u, &cccd_uuid.u) == 0) {
             ESP_LOGI(TAG, "Found CCCD for 0xAFF1, handle=%d", dsc->handle);
+            s_chr_aff1_cccd_found = true;
             subscribe_to_chr(dsc->handle);
         } else {
             char uuid_str[40];
@@ -342,11 +363,17 @@ static int on_dsc_disc_aff1(uint16_t conn_handle, const struct ble_gatt_error *e
             ESP_LOGI(TAG, "AFF1 dsc: %s handle=%d", uuid_str, dsc->handle);
         }
     } else if (error->status == BLE_HS_EDONE) {
-        /* Try both val_handle+1 and val_handle+2 for AFF1 CCCD */
-        if (s_chr_aff1_val_handle != 0) {
-            ESP_LOGI(TAG, "Subscribing to AFF1 CCCD at handle 22 AND 23");
-            subscribe_to_chr(s_chr_aff1_val_handle + 1); /* handle 22 */
-            subscribe_to_chr(s_chr_aff1_val_handle + 2); /* handle 23 */
+        if (s_chr_aff1_val_handle != 0 && !s_chr_aff1_cccd_found) {
+            uint16_t candidates[2];
+            uint16_t descriptor_end = ble_gatt_descriptor_end_before_next_value(
+                s_svc_end_handle, s_chr_aff2_val_handle);
+            size_t count = ble_gatt_cccd_fallback_candidates(
+                s_chr_aff1_val_handle, descriptor_end, candidates, 2);
+            ESP_LOGW(TAG, "AFF1 CCCD not discovered, trying %u fallback handle(s)",
+                     (unsigned)count);
+            for (size_t i = 0; i < count; i++) {
+                subscribe_to_chr(candidates[i]);
+            }
         }
         s_disc_state = DISC_STATE_DONE;
         ESP_LOGI(TAG, "Discovery complete");
@@ -382,6 +409,8 @@ static int discover_services(void)
     s_chr_fff6_val_handle = 0;
     s_chr_aff1_val_handle = 0;
     s_chr_aff2_val_handle = 0;
+    s_chr_fff6_cccd_found = false;
+    s_chr_aff1_cccd_found = false;
 
     int rc = ble_gattc_disc_all_svcs(s_conn_handle, on_svc_disc, NULL);
     if (rc != 0) {
@@ -408,9 +437,9 @@ static int discover_descriptors_fff6(void)
     uint16_t start = s_chr_fff6_val_handle + 1;
     uint16_t end = s_svc_end_handle;
 
-    /* If AFF1 exists, limit range to just before it */
+    /* If AFF1 exists, discovery may include its declaration handle. */
     if (s_chr_aff1_val_handle != 0 && s_chr_aff1_val_handle > start) {
-        end = s_chr_aff1_val_handle - 1;
+        end = (uint16_t)(s_chr_aff1_val_handle - 1);
     }
 
     int rc = ble_gattc_disc_all_dscs(s_conn_handle, start, end,
@@ -427,9 +456,9 @@ static int discover_descriptors_aff1(void)
     uint16_t start = s_chr_aff1_val_handle + 1;
     uint16_t end = s_svc_end_handle;
 
-    /* If AFF2 exists, limit range */
+    /* If AFF2 exists, discovery may include its declaration handle. */
     if (s_chr_aff2_val_handle != 0 && s_chr_aff2_val_handle > start) {
-        end = s_chr_aff2_val_handle - 1;
+        end = (uint16_t)(s_chr_aff2_val_handle - 1);
     }
 
     int rc = ble_gattc_disc_all_dscs(s_conn_handle, start, end,
@@ -453,21 +482,31 @@ static int subscribe_to_chr(uint16_t cccd_handle)
 
 /* ─── Public API called from ble_scanner ─── */
 
-void ble_client_connect(const ble_addr_t *addr)
+bool ble_client_connect(const ble_addr_t *addr)
 {
+    if (!ble_connect_gate_try_start(&s_connect_gate)) {
+        ESP_LOGW(TAG, "BLE connect skipped: connection already active");
+        return false;
+    }
+
     int rc = ble_gap_connect(BLE_OWN_ADDR_PUBLIC, addr, 30000,
                              NULL, ble_client_gap_event, NULL);
     if (rc != 0) {
+        ble_connect_gate_mark_idle(&s_connect_gate);
         ESP_LOGE(TAG, "Failed to connect: %d", rc);
         /* Retry scan after delay */
         esp_timer_start_once(s_reconnect_timer, RECONNECT_DELAY_MS * 1000);
+        return false;
     }
+    return true;
 }
 
 /* ─── Public API ─── */
 
 void ble_client_init(void)
 {
+    ble_connect_gate_init(&s_connect_gate);
+
     /* Initialize frame decoder */
     frame_decoder_init(&s_frame_decoder);
 
@@ -495,6 +534,11 @@ void ble_client_init(void)
     ESP_LOGI(TAG, "BLE client initialized");
 }
 
+void ble_client_set_auto_remember_enabled(bool enabled)
+{
+    s_auto_remember_enabled = enabled;
+}
+
 void ble_client_send_button(char cmd)
 {
     if (!s_connected || s_chr_aff2_val_handle == 0) {
@@ -514,6 +558,40 @@ void ble_client_send_button(char cmd)
 bool ble_client_is_connected(void)
 {
     return s_connected;
+}
+
+bool ble_client_forget_device(const uint8_t mac[6])
+{
+    if (s_saved_mac_filter_set && memcmp(s_saved_mac_filter, mac, 6) == 0) {
+        s_saved_mac_filter_set = false;
+    }
+
+    if (!s_connected || s_conn_handle == BLE_HS_CONN_HANDLE_NONE) {
+        return false;
+    }
+
+    struct ble_gap_conn_desc desc;
+    if (ble_gap_conn_find(s_conn_handle, &desc) != 0) {
+        return false;
+    }
+
+    bool current_peer =
+        memcmp(desc.peer_id_addr.val, mac, 6) == 0 ||
+        memcmp(desc.peer_ota_addr.val, mac, 6) == 0;
+    if (!current_peer) {
+        return false;
+    }
+
+    s_user_selection_scan_after_disconnect = true;
+    int rc = ble_gap_terminate(s_conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+    if (rc != 0) {
+        s_user_selection_scan_after_disconnect = false;
+        ESP_LOGW(TAG, "Failed to disconnect forgotten BLE peer: %d", rc);
+        return false;
+    }
+
+    ESP_LOGI(TAG, "Disconnecting forgotten BLE peer");
+    return true;
 }
 
 const char *ble_client_get_peer_str(void)

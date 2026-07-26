@@ -2,12 +2,19 @@
 #define BLE_CLIENT_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /**
  * Initialize the NimBLE host and BLE client.
  * Must be called once from app_main() before ble_scanner_start().
  */
 void ble_client_init(void);
+
+/**
+ * Enable or disable automatic persistence of newly connected HeadTracker MACs.
+ * Flight mode should keep this disabled to avoid NVS writes on the realtime path.
+ */
+void ble_client_set_auto_remember_enabled(bool enabled);
 
 /**
  * Send a button press command to the head unit.
@@ -24,6 +31,14 @@ void ble_client_send_button(char cmd);
  * @return true if connected, false otherwise.
  */
 bool ble_client_is_connected(void);
+
+/**
+ * Forget a head tracker at runtime. If it is the currently connected peer,
+ * disconnect and restart scanning in user-selection mode.
+ *
+ * @return true if the current BLE connection was terminated, false otherwise.
+ */
+bool ble_client_forget_device(const uint8_t mac[6]);
 
 /**
  * Get the MAC address of the connected peer as a string.

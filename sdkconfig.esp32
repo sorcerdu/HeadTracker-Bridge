@@ -705,6 +705,8 @@ CONFIG_HT_LED_GPIO=2
 CONFIG_HT_BUTTON_GPIO=0
 # default:
 # CONFIG_HT_LED_ACTIVE_LOW is not set
+# default:
+# CONFIG_HT_BOARD_ESP32UE is not set
 # end of HT Receiver Pin Configuration
 
 #
