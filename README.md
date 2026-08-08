@@ -88,7 +88,7 @@ Bridge 通过 BLE 自动扫描并连接附近的 HeadTracker 设备：
 3. **自动重连** — 已配对设备断开后自动重连，支持记忆最多 4 个已知设备
 4. **无需改动 HeadTracker 固件** — 只要 HeadTracker 开启了 BLE 输出即可，无需额外配置
 
-连接成功后，Bridge 接收 8 通道数据。HeadTracker 标称输出约 100 Hz；实际频率受 BLE/Wi-Fi 共存调度影响，ESP-NOW 并行工作时 BLE 接收频率约 65–70 Hz。详细测试数据参见 [ESP-NOW 转发延迟优化 — 完整回顾](doc/ESP-NOW%20转发延迟优化%20—%20完整回顾.md)。
+连接成功后，Bridge 接收 8 通道数据。HeadTracker 标称输出约 100 Hz；实际频率受 BLE/Wi-Fi 共存调度影响，也会随配置 AP 是否打开而变化。当前 ESP32UE 架构下，配置 AP 关闭后的飞行态 ESP-NOW 输出约 50 Hz，BLE 接收约 48–60 Hz；配置 AP 打开期间会优先保证 Web/BLE/ESP-NOW 共存稳定，ESP-NOW 主动降载到约 10 Hz。详细测试数据参见 [ESP-NOW 转发性能复测日志 — ESP32UE 架构调整后](doc/ESP-NOW%20转发性能复测日志%20—%20ESP32UE%20架构调整后.md)。
 
 ## 与遥控器的连接（输出端）
 
@@ -116,10 +116,10 @@ Bridge 利用 ELRS TX 模块内置的 ESP Backpack 功能，通过 ESP-NOW 协�
 
 **配对流程：**
 
-1. 在 ELRS TX 模块上进入 Backpack 绑定模式（通过 Lua 脚本：`Backpack` → `Bind`）
-2. Bridge 上电后 120 秒内连接其配置 Wi-Fi 并打开 `10.0.0.1`
-3. 点击 "绑定 ESP-NOW" 打开 ESP-NOW 绑定窗口（可通过 Web 界面 ESP-NOW 状态显示 "绑定中" 或串口日志 "Entering binding mode" 确认）
-4. 两端自动完成 ESP-NOW 配对，绑定成功后 Bridge 自动重启
+1. Bridge 上电后 120 秒内连接其配置 Wi-Fi 并打开 `10.0.0.1`
+2. 在 ELRS TX 模块上进入 Backpack 绑定模式（通过 Lua 脚本：`Backpack` → `Bind`）
+3. 回到 Bridge Web 页面，点击 "绑定 ESP-NOW" 打开 ESP-NOW 绑定窗口（可通过 Web 界面 ESP-NOW 状态显示 "绑定中" 或串口日志 "Entering binding mode" 确认）
+4. 两端自动完成 ESP-NOW 配对，绑定成功后 Bridge 会短暂延迟并自动重启
 5. 后续上电即自动连接，无需重复绑定
 6. 绑定窗口超时时间为 2 分钟，超时未成功则自动退出绑定模式
 
@@ -182,7 +182,7 @@ Bridge 利用 ELRS TX 模块内置的 ESP Backpack 功能，通过 ESP-NOW 协�
 | 数据内容 | 3 轴 PTR（Pan/Tilt/Roll） | 8 通道（CRSF 帧 16 通道，后 8 回中） | 8 通道 |
 | 分辨率 | CRSF 11 bit（经 ELRS 链路） | 11 bit | ~10 bit |
 | 兼容性 | **仅 ELRS** | CRSF 设备 | **所有遥控器** |
-| 延迟 | 中（WiFi 调度 + 共存开销，实测约 27 Hz） | 低 | 低 |
+| 输出节奏 | 中（Wi-Fi 调度 + 共存开销；AP 关闭飞行态约 50 Hz，AP 打开约 10 Hz） | 低 | 低 |
 | 适合谁 | ELRS 用户，追求无线简洁 | 有 CRSF 接口的设备 | 非 ELRS 用户，通用方案 |
 
 输出模式（PPM / CRSF）通过 Web 界面切换，保存后设备自动重启生效（PPM/CRSF 仅在启动时初始化）。ESP-NOW / ELRS Backpack 无线输出始终并行工作，不受 PPM/CRSF 选择影响。对于 ESP32-WROOM-32UE 当前硬件版本，PPM 会在 Web 页面中保留展示，但标记为不支持并以只读状态呈现，实际输出固定使用 CRSF / ESP-NOW。
@@ -230,7 +230,7 @@ pio device monitor
 
 ## Web 配置界面
 
-Bridge 默认进入飞行态，同时在上电后短暂开启配置 Wi-Fi。若 120 秒内没有访问 Web 页面，配置 AP 会自动关闭，只保留 STA 用于 ESP-NOW；若页面已打开，则在 HTTP 请求停止 120 秒后关闭 AP。ESP-NOW 绑定窗口需要在配置页面中手动开启，绑定期间 AP 不会自动关闭。
+Bridge 默认进入飞行态，同时在上电后短暂开启配置 Wi-Fi。若 120 秒内没有访问 Web 页面，配置 AP 会自动关闭，只保留 STA 用于 ESP-NOW；若页面已打开，则在 HTTP 请求停止 120 秒后关闭 AP。ESP-NOW 绑定窗口需要在配置页面中手动开启，绑定期间 AP 不会自动关闭。AP 关闭后不影响已绑定的 ESP-NOW 飞行输出。
 
 启动配置窗口内 Bridge 创建 Wi-Fi 热点：
 
@@ -250,7 +250,9 @@ Web 界面功能：
 
 ### 配置热点与 ESP-NOW 共存
 
-配置 AP 和 ESP-NOW 固定工作在同一 Wi-Fi 通道。为了避免接收端未开机时 ESP-NOW 失败发送过密、影响手机发现热点，Bridge 在配置 AP 打开且近期没有 ESP-NOW ACK 时会降为低频探测；一旦收到 ACK 或配置 AP 关闭，恢复正常转发节奏。串口状态日志会包含 `ap`、`skip`、`in_flight` 等字段，便于判断当前 AP 生命周期和发送背压状态。
+配置 AP 和 ESP-NOW 固定工作在同一 Wi-Fi 通道。为了避免配置窗口影响 BLE 初始化和 Web 可访问性，Bridge 会先等 BLE GATT 通知订阅完成，日志出现 `ble=ready` 后才允许 ESP-NOW 发送；只有 GAP 连接成功但还在服务发现/订阅阶段时，日志会显示 `ble=setup`，此时 ESP-NOW 暂停。
+
+配置 AP 打开期间，Bridge 会主动降低 ESP-NOW 发送压力：若近期有 ESP-NOW ACK，按约 100ms 周期发送（约 10 Hz）；若没有 ACK，则按约 1 秒周期低频探测。配置 AP 关闭后进入纯飞行态，恢复高频转发。串口状态日志会包含 `ap=open/closed`、`ble=setup/ready`、`skip`、`in_flight` 等字段，便于判断当前 AP 生命周期、BLE 数据通道和发送背压状态。
 
 ## LED 状态指示
 
@@ -303,7 +305,8 @@ Web 界面功能：
 
 ## 更多文档
 
-- [ESP-NOW 转发延迟优化 — 完整回顾](doc/ESP-NOW%20转发延迟优化%20—%20完整回顾.md) — 性能测试数据与优化过程
+- [ESP-NOW 转发延迟优化 — 完整回顾](doc/ESP-NOW%20转发延迟优化%20—%20完整回顾.md) — 早期性能测试数据与优化过程
+- [ESP-NOW 转发性能复测日志 — ESP32UE 架构调整后](doc/ESP-NOW%20转发性能复测日志%20—%20ESP32UE%20架构调整后.md) — 当前架构下 AP 打开/关闭两种状态的复测数据
 - [ELRS 配置指南](doc/ELRS配置指南.md) — ELRS Backpack + EdgeTX 端的详细配置步骤
 - [常见问题 FAQ](doc/FAQ.md) — 常见故障排查
 

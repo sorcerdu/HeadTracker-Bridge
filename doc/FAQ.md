@@ -19,19 +19,21 @@
 
 ### ESP-NOW 状态一直显示 "No Peer"
 
-- 你还没有完成绑定。在 30 秒内快速重启 Bridge 3 次进入绑定模式
+- 你还没有完成绑定。Bridge 上电后 120 秒内连接 `XC-HT-XXXXXX`，打开 `10.0.0.1`，在 Web 页面点击"绑定 ESP-NOW"
 - 确认 ELRS TX 模块已进入 Backpack Bind 模式
+- 如果启动配置 AP 已经关闭，需要给 Bridge 重新上电并在 120 秒窗口内进入 Web 页面
 
 ### 绑定后状态显示 "Send Fail"
 
 - 确认 TX Backpack 的 Wi-Fi 通道与 Bridge 一致（默认都是 channel 1）
 - 确认 TX 模块 Backpack 功能已启用且未处于关闭状态
+- 确认 HeadTracker 已连接且通道数据在 Web 页面中会随头动；当前固件会等 BLE 数据通道 ready 后才发送 ESP-NOW
 - 尝试重新绑定
 
-### ESP-NOW 频率只有 ~27 Hz，正常吗？
+### ESP-NOW 频率显示 10 Hz 或 50 Hz 左右，正常吗？
 
-- 正常。这是 ESP32 单天线 BLE + Wi-Fi 共存的物理限制。详见 [延迟优化文档](ESP-NOW%20转发延迟优化%20—%20完整回顾.md)
-- 对于头追场景（人头运动带宽 ~10 Hz），27 Hz 是足够的
+- 正常。配置 AP 打开期间会优先保证 Web/BLE/ESP-NOW 共存稳定，ESP-NOW 主动降载到约 10 Hz
+- 配置 AP 关闭后的飞行态会恢复高频转发，ESP32UE 复测中约为 50 Hz。详见 [ESP32UE 架构调整后复测日志](ESP-NOW%20转发性能复测日志%20—%20ESP32UE%20架构调整后.md)
 
 ## PPM / CRSF 相关
 
@@ -40,6 +42,7 @@
 - 确认接线正确：PPM 信号接 Tip，GND 接 Sleeve（不同遥控器可能不同，请查手册）
 - 确认遥控器已启用教练模式（Trainer/Slave/Student）
 - 确认 Bridge 输出模式设为 PPM（Web 界面查看）
+- ESP32-WROOM-32UE 当前硬件版本不支持 PPM 输出，Web 页面会将 PPM 标记为不支持/只读
 
 ### CRSF 接入没有数据
 
@@ -53,6 +56,7 @@
 
 - 确认已连接到 `XC-HT-XXXXXX` Wi-Fi 热点
 - 确认访问地址是 `10.0.0.1`（不是 192.168.x.x）
+- 配置 AP 只在上电后短暂开启；如果 120 秒内没有访问 Web 页面，AP 会自动关闭。重新上电后再连接热点
 - 尝试清除浏览器缓存或换一个浏览器
 
 ### LED 一直快闪不停

@@ -27,12 +27,15 @@ flowchart LR
 
 | 步骤 | 操作 | 成功表现 |
 |---|---|---|
-| 1 | 遥控器进入 ELRS Lua 脚本，选择 `Backpack` → `Bind` | TX Backpack 进入绑定等待状态 |
-| 2 | 在 30 秒内快速给 Bridge 断电→上电 3 次 | Web ESP-NOW 状态显示 `Binding`，或串口日志出现 `Entering binding mode` |
-| 3 | 等待两端自动完成绑定 | Bridge 自动重启 |
-| 4 | 重新打开 Bridge Web 界面 | ESP-NOW 状态显示 `Sending`，串口日志显示 peer MAC |
+| 1 | Bridge 上电后 120 秒内连接配置 Wi-Fi `XC-HT-XXXXXX`，浏览器打开 `10.0.0.1` | Web 配置页面可访问 |
+| 2 | 遥控器进入 ELRS Lua 脚本，选择 `Backpack` → `Bind` | TX Backpack 进入绑定等待状态 |
+| 3 | 回到 Bridge Web 页面，点击 `绑定 ESP-NOW` | Web ESP-NOW 状态显示 `Binding`，或串口日志出现 `Entering binding mode` |
+| 4 | 等待两端自动完成绑定 | Bridge 短暂延迟后自动重启 |
+| 5 | 重新打开 Bridge Web 界面 | HeadTracker 连接并开始发送后，ESP-NOW 状态显示 `Sending`，串口日志显示 peer MAC |
 
-绑定窗口持续 2 分钟，超时未成功会自动退出绑定模式。
+绑定窗口持续 2 分钟，超时未成功会自动退出绑定模式。绑定期间配置 AP 不会因为空闲自动关闭；绑定完成后，后续上电不需要重复绑定。
+
+> **旧版说明：** 早期方案曾通过快速断电/上电进入绑定流程。当前固件已经改为 Web 页面手动开启 ESP-NOW 绑定窗口，操作更直观，也避免误触发。
 
 ## ELRS V4 配置（推荐）
 
@@ -114,11 +117,19 @@ V3.x 不需要额外的 Lua 配置。绑定成功后数据即开始注入。
 
 排查顺序：
 
-1. 确认 Bridge Web 界面 ESP-NOW 状态为 `Sending`
-2. 确认 TX Backpack 已启用，且绑定成功
-3. V4 检查 `HT Enable` / `HT Start Channel`
-4. 检查通道模式是否发送了足够多的通道
-5. 到飞控端或云台端确认实际输出
+1. 确认 Bridge Web 界面 BLE 状态为已连接，通道条会随头动
+2. 确认 Bridge Web 界面 ESP-NOW 状态为 `Sending`
+3. 如果状态还不是 `Sending`，看串口日志：`ble=setup` 表示 BLE 仅完成 GAP 连接，Bridge 仍在等待 GATT 通知订阅；出现 `ble=ready` 后才会放行 ESP-NOW 发送
+4. 确认 TX Backpack 已启用，且绑定成功
+5. V4 检查 `HT Enable` / `HT Start Channel`
+6. 检查通道模式是否发送了足够多的通道
+7. 到飞控端或云台端确认实际输出
+
+## 运行状态说明
+
+Bridge 默认进入飞行态，同时在上电后提供一个 120 秒配置 AP 窗口。配置页面无人访问时 AP 会自动关闭；页面保持打开时 AP 保持开启；绑定 ESP-NOW 时 AP 也会保持开启。
+
+配置 AP 打开期间，Bridge 为了保证 Web 页面、BLE 初始化和 ESP-NOW 共存稳定，会降低 ESP-NOW 发送压力：BLE 还在 `setup` 阶段时暂停 ESP-NOW；BLE `ready` 后，若近期有 ESP-NOW ACK，按约 100ms 周期发送；若没有 ACK，则按约 1 秒周期低频探测。AP 关闭后的飞行态会恢复高频转发，ESP32UE 复测中约为 50 Hz。
 
 ## Wi-Fi 通道说明
 

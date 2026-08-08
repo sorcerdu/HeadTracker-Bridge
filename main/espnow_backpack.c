@@ -8,6 +8,7 @@
 #include "espnow_status.h"
 #include "espnow_tx_pacer.h"
 #include "espnow_tx_policy.h"
+#include "espnow_tx_gate.h"
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -422,8 +423,10 @@ static void espnow_task(void *arg)
         uint32_t now_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
 
         /* Send latest channel data at fixed rate.
-         * Guard on BLE connection: no BLE → no fresh data → no point sending. */
-        if (s_has_peer && !s_binding_mode && ble_client_is_connected()) {
+         * A GAP connection is not enough; wait until GATT notifications are
+         * subscribed so ESP-NOW traffic cannot starve BLE bring-up. */
+        bool ble_ready = ble_client_is_ready();
+        if (espnow_tx_gate_can_send(s_has_peer, s_binding_mode, ble_ready)) {
             bool config_ap_enabled = wifi_ap_is_config_ap_enabled();
             bool link_recent_ok = espnow_tx_policy_link_recent_ok(now_ms, s_last_send_ok_ms);
             bool should_send = espnow_tx_policy_should_send(now_ms, config_ap_enabled,
@@ -470,12 +473,14 @@ static void espnow_task(void *arg)
                 uint32_t avg_ms = 0;
                 if (s_tx_interval_samples > 0)
                     avg_ms = (s_tx_interval_sum_us / s_tx_interval_samples) / 1000u;
+                bool ble_status_ready = ble_client_is_ready();
                 ESP_LOGI(TAG, "[status] peer=%02X:%02X:%02X:%02X:%02X:%02X"
-                         " | ap=%s | ok=%lu fail=%lu | ble_rx=%luHz data=%s"
+                         " | ap=%s ble=%s | ok=%lu fail=%lu | ble_rx=%luHz data=%s"
                          " | tx: n=%lu skip=%lu in_flight=%u avg=%lums max=%lums [≤25:%lu ≤50:%lu ≤100:%lu >100:%lu]",
                          s_peer_mac[0], s_peer_mac[1], s_peer_mac[2],
                          s_peer_mac[3], s_peer_mac[4], s_peer_mac[5],
                          wifi_ap_is_config_ap_enabled() ? "open" : "closed",
+                         ble_status_ready ? "ready" : "setup",
                          (unsigned long)s_send_ok,
                          (unsigned long)s_send_fail,
                          (unsigned long)ble_hz,

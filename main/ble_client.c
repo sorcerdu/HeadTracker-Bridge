@@ -46,6 +46,7 @@ typedef enum {
 /* Module state */
 static uint16_t s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
 static bool s_connected = false;
+static bool s_ready = false;
 static ble_connect_gate_t s_connect_gate;
 static disc_state_t s_disc_state = DISC_STATE_IDLE;
 
@@ -59,6 +60,8 @@ static uint16_t s_chr_aff1_val_handle = 0;
 static uint16_t s_chr_aff2_val_handle = 0;
 static bool s_chr_fff6_cccd_found = false;
 static bool s_chr_aff1_cccd_found = false;
+static uint16_t s_chr_fff6_subscribe_handles[2];
+static size_t s_chr_fff6_subscribe_handle_count = 0;
 
 /* Frame decoder instance */
 static frame_decoder_t s_frame_decoder;
@@ -82,7 +85,10 @@ static int discover_services(void);
 static int discover_characteristics(void);
 static int discover_descriptors_fff6(void);
 static int discover_descriptors_aff1(void);
-static int subscribe_to_chr(uint16_t cccd_handle);
+static int subscribe_to_chr(uint16_t cccd_handle, bool marks_data_ready);
+static void reset_gatt_state(void);
+static void remember_fff6_subscribe_handle(uint16_t handle);
+static bool is_fff6_subscribe_handle(uint16_t handle);
 
 /* ─── NimBLE host callbacks ─── */
 
@@ -95,6 +101,9 @@ static void ble_client_on_sync(void)
 static void ble_client_on_reset(int reason)
 {
     ESP_LOGW(TAG, "NimBLE host reset: %d", reason);
+    s_connected = false;
+    s_ready = false;
+    s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
     ble_connect_gate_mark_idle(&s_connect_gate);
 }
 
@@ -133,6 +142,7 @@ static int ble_client_gap_event(struct ble_gap_event *event, void *arg)
         if (event->connect.status == 0) {
             s_conn_handle = event->connect.conn_handle;
             s_connected = true;
+            s_ready = false;
             ble_connect_gate_mark_connected(&s_connect_gate);
             ESP_LOGI(TAG, "Connected, handle=%d", s_conn_handle);
 
@@ -158,6 +168,7 @@ static int ble_client_gap_event(struct ble_gap_event *event, void *arg)
         } else {
             ESP_LOGW(TAG, "Connection failed: %d", event->connect.status);
             s_connected = false;
+            s_ready = false;
             s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
             ble_connect_gate_mark_idle(&s_connect_gate);
             /* Restart scan after delay */
@@ -168,6 +179,7 @@ static int ble_client_gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "Disconnected, reason=%d", event->disconnect.reason);
         s_connected = false;
+        s_ready = false;
         s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
         s_disc_state = DISC_STATE_IDLE;
         ble_connect_gate_mark_idle(&s_connect_gate);
@@ -315,7 +327,7 @@ static int on_dsc_disc_fff6(uint16_t conn_handle, const struct ble_gatt_error *e
         if (ble_uuid_cmp(&dsc->uuid.u, &cccd_uuid.u) == 0) {
             ESP_LOGI(TAG, "Found CCCD for 0xFFF6, handle=%d", dsc->handle);
             s_chr_fff6_cccd_found = true;
-            subscribe_to_chr(dsc->handle);
+            subscribe_to_chr(dsc->handle, true);
         } else {
             char uuid_str[40];
             ble_uuid_to_str(&dsc->uuid.u, uuid_str);
@@ -331,7 +343,7 @@ static int on_dsc_disc_fff6(uint16_t conn_handle, const struct ble_gatt_error *e
             ESP_LOGW(TAG, "FFF6 CCCD not discovered, trying %u fallback handle(s)",
                      (unsigned)count);
             for (size_t i = 0; i < count; i++) {
-                subscribe_to_chr(candidates[i]);
+                subscribe_to_chr(candidates[i], true);
             }
         }
         
@@ -356,7 +368,7 @@ static int on_dsc_disc_aff1(uint16_t conn_handle, const struct ble_gatt_error *e
         if (ble_uuid_cmp(&dsc->uuid.u, &cccd_uuid.u) == 0) {
             ESP_LOGI(TAG, "Found CCCD for 0xAFF1, handle=%d", dsc->handle);
             s_chr_aff1_cccd_found = true;
-            subscribe_to_chr(dsc->handle);
+            subscribe_to_chr(dsc->handle, false);
         } else {
             char uuid_str[40];
             ble_uuid_to_str(&dsc->uuid.u, uuid_str);
@@ -372,7 +384,7 @@ static int on_dsc_disc_aff1(uint16_t conn_handle, const struct ble_gatt_error *e
             ESP_LOGW(TAG, "AFF1 CCCD not discovered, trying %u fallback handle(s)",
                      (unsigned)count);
             for (size_t i = 0; i < count; i++) {
-                subscribe_to_chr(candidates[i]);
+                subscribe_to_chr(candidates[i], false);
             }
         }
         s_disc_state = DISC_STATE_DONE;
@@ -387,23 +399,28 @@ static int on_dsc_disc_aff1(uint16_t conn_handle, const struct ble_gatt_error *e
 static int on_write_complete(uint16_t conn_handle, const struct ble_gatt_error *error,
                              struct ble_gatt_attr *attr, void *arg)
 {
+    uint16_t handle = attr ? attr->handle : 0;
     if (error->status != 0) {
         ESP_LOGE(TAG, "CCCD write FAILED: handle=%d, status=0x%02x%s",
-                 attr->handle, error->status,
+                 handle, error->status,
                  error->status == 0x01 ? " (INVALID_HANDLE)" :
                  error->status == 0x03 ? " (WRITE_NOT_PERMITTED)" :
                  error->status == 0x05 ? " (INSUFF_AUTHN)" : "");
     } else {
-        ESP_LOGI(TAG, "CCCD subscribe OK: handle=%d", attr->handle);
+        ESP_LOGI(TAG, "CCCD subscribe OK: handle=%d", handle);
+        if (is_fff6_subscribe_handle(handle) && !s_ready) {
+            s_ready = true;
+            ESP_LOGI(TAG, "BLE data path ready");
+        }
     }
     return 0;
 }
 
 /* ─── Discovery helpers ─── */
 
-static int discover_services(void)
+static void reset_gatt_state(void)
 {
-    s_disc_state = DISC_STATE_SVCS;
+    s_ready = false;
     s_svc_start_handle = 0;
     s_svc_end_handle = 0;
     s_chr_fff6_val_handle = 0;
@@ -411,6 +428,37 @@ static int discover_services(void)
     s_chr_aff2_val_handle = 0;
     s_chr_fff6_cccd_found = false;
     s_chr_aff1_cccd_found = false;
+    memset(s_chr_fff6_subscribe_handles, 0, sizeof(s_chr_fff6_subscribe_handles));
+    s_chr_fff6_subscribe_handle_count = 0;
+}
+
+static void remember_fff6_subscribe_handle(uint16_t handle)
+{
+    for (size_t i = 0; i < s_chr_fff6_subscribe_handle_count; i++) {
+        if (s_chr_fff6_subscribe_handles[i] == handle) {
+            return;
+        }
+    }
+    if (s_chr_fff6_subscribe_handle_count < sizeof(s_chr_fff6_subscribe_handles) /
+                                             sizeof(s_chr_fff6_subscribe_handles[0])) {
+        s_chr_fff6_subscribe_handles[s_chr_fff6_subscribe_handle_count++] = handle;
+    }
+}
+
+static bool is_fff6_subscribe_handle(uint16_t handle)
+{
+    for (size_t i = 0; i < s_chr_fff6_subscribe_handle_count; i++) {
+        if (s_chr_fff6_subscribe_handles[i] == handle) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static int discover_services(void)
+{
+    s_disc_state = DISC_STATE_SVCS;
+    reset_gatt_state();
 
     int rc = ble_gattc_disc_all_svcs(s_conn_handle, on_svc_disc, NULL);
     if (rc != 0) {
@@ -469,9 +517,12 @@ static int discover_descriptors_aff1(void)
     return rc;
 }
 
-static int subscribe_to_chr(uint16_t cccd_handle)
+static int subscribe_to_chr(uint16_t cccd_handle, bool marks_data_ready)
 {
     uint8_t val[2] = { 0x01, 0x00 }; /* Enable notifications */
+    if (marks_data_ready) {
+        remember_fff6_subscribe_handle(cccd_handle);
+    }
     int rc = ble_gattc_write_flat(s_conn_handle, cccd_handle,
                                   val, sizeof(val), on_write_complete, NULL);
     if (rc != 0) {
@@ -558,6 +609,11 @@ void ble_client_send_button(char cmd)
 bool ble_client_is_connected(void)
 {
     return s_connected;
+}
+
+bool ble_client_is_ready(void)
+{
+    return s_connected && s_ready;
 }
 
 bool ble_client_forget_device(const uint8_t mac[6])

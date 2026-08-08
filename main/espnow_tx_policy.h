@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #define ESPNOW_TX_AP_PROBE_PERIOD_MS 1000u
+#define ESPNOW_TX_AP_ACTIVE_PERIOD_MS 100u
 #define ESPNOW_TX_RECENT_OK_MS       3000u
 
 typedef struct {
@@ -30,13 +31,15 @@ static inline bool espnow_tx_policy_should_send(uint32_t now_ms,
                                                 bool link_recent_ok,
                                                 espnow_tx_ap_probe_t *probe)
 {
-    if (!config_ap_enabled || link_recent_ok) {
+    if (!config_ap_enabled) {
         probe->has_probe = false;
         return true;
     }
 
+    uint32_t period_ms = link_recent_ok ? ESPNOW_TX_AP_ACTIVE_PERIOD_MS
+                                        : ESPNOW_TX_AP_PROBE_PERIOD_MS;
     if (!probe->has_probe ||
-        (uint32_t)(now_ms - probe->last_probe_ms) >= ESPNOW_TX_AP_PROBE_PERIOD_MS) {
+        (uint32_t)(now_ms - probe->last_probe_ms) >= period_ms) {
         probe->last_probe_ms = now_ms;
         probe->has_probe = true;
         return true;

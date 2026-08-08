@@ -12,13 +12,15 @@ static void sends_freely_when_config_ap_is_closed(void)
     assert(espnow_tx_policy_should_send(1020, false, false, &probe) == true);
 }
 
-static void sends_freely_when_link_is_recently_working(void)
+static void throttles_recently_working_link_while_config_ap_is_open(void)
 {
     espnow_tx_ap_probe_t probe;
     espnow_tx_ap_probe_init(&probe);
 
     assert(espnow_tx_policy_should_send(1000, true, true, &probe) == true);
-    assert(espnow_tx_policy_should_send(1020, true, true, &probe) == true);
+    assert(espnow_tx_policy_should_send(1020, true, true, &probe) == false);
+    assert(espnow_tx_policy_should_send(1099, true, true, &probe) == false);
+    assert(espnow_tx_policy_should_send(1100, true, true, &probe) == true);
 }
 
 static void throttles_failed_peer_while_config_ap_is_open(void)
@@ -52,7 +54,7 @@ static void recent_ok_window_expires_after_timeout(void)
 int main(void)
 {
     sends_freely_when_config_ap_is_closed();
-    sends_freely_when_link_is_recently_working();
+    throttles_recently_working_link_while_config_ap_is_open();
     throttles_failed_peer_while_config_ap_is_open();
     recovers_to_immediate_probe_after_open_loop_send();
     recent_ok_window_expires_after_timeout();

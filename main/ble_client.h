@@ -33,6 +33,14 @@ void ble_client_send_button(char cmd);
 bool ble_client_is_connected(void);
 
 /**
+ * Check if the BLE data path is ready for forwarding.
+ *
+ * This becomes true only after the channel notification characteristic has
+ * been discovered and subscribed. A GAP connection alone is not enough.
+ */
+bool ble_client_is_ready(void);
+
+/**
  * Forget a head tracker at runtime. If it is the currently connected peer,
  * disconnect and restart scanning in user-selection mode.
  *

@@ -23,6 +23,9 @@ jobs:
           - env: esp32wroom
             chip: esp32
             flash_size: 4MB
+          - env: esp32ue
+            chip: esp32
+            flash_size: 4MB
 
     steps:
       - name: Checkout
@@ -84,6 +87,18 @@ jobs:
 
             ---
 
+            ### v1.1 更新内容
+
+            - 新增 ESP32-WROOM-32UE 外置天线版本构建产物，面向 CRSF 有线输出 + ESP-NOW 无线输出使用场景。
+            - 优化默认启动体验：设备上电即进入飞行态，同时提供 120 秒配置 Wi-Fi 窗口；页面保持打开时 AP 保持可用，离开后自动关闭。
+            - ESP-NOW 绑定改为在 Web 页面手动开启，绑定期间配置 AP 不会因空闲关闭。
+            - BLE 连接状态拆分为 `connected` 与 `ready`：只有 GATT 通知订阅完成后才开始 ESP-NOW 转发，避免 BLE 初始化阶段被 Wi-Fi 发送抢占。
+            - 优化配置 AP 与 ESP-NOW 共存策略：AP 打开期间约 10Hz 稳定发送/探测，AP 关闭后的飞行态 ESP32UE 复测约 50Hz。
+            - 改进 Web 页面链路状态、输出能力展示、版本信息和 ESP-NOW/中继状态提示。
+            - 完善 README、ELRS 配置指南、FAQ 和 ESP-NOW 性能复测文档。
+
+            ---
+
             ### 固件下载
 
             根据你的板型选择对应固件，下载后刷写地址统一填 `0x0`：
@@ -93,6 +108,7 @@ jobs:
             | `ht-bridge-receiver-esp32c3-*.bin` | ESP32-C3 DevKit |
             | `ht-bridge-receiver-esp32-*.bin` | ESP32 WROVER Kit |
             | `ht-bridge-receiver-esp32wroom-*.bin` | ESP32 WROOM-32 |
+            | `ht-bridge-receiver-esp32ue-*.bin` | ESP32-WROOM-32UE 外置天线版本 |
 
             ---
 
@@ -109,7 +125,7 @@ jobs:
 
             ### 首次配置
 
-            上电后连接 Wi-Fi 热点 `XC-HT-XXXXXX`（密码 `12345678`），访问 `http://10.0.0.1` 完成配置。
+            上电后 120 秒内连接 Wi-Fi 热点 `XC-HT-XXXXXX`（密码 `12345678`），访问 `http://10.0.0.1` 完成配置。需要绑定 ELRS Backpack 时，在页面中点击“绑定 ESP-NOW”。
 
           files: firmware/*.bin
           draft: false
