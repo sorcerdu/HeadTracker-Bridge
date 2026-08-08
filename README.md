@@ -305,7 +305,6 @@ Web 界面功能：
 
 ## 更多文档
 
-- [ESP-NOW 转发延迟优化 — 完整回顾](doc/ESP-NOW%20转发延迟优化%20—%20完整回顾.md) — 早期性能测试数据与优化过程
 - [ESP-NOW 转发性能复测日志 — ESP32UE 架构调整后](doc/ESP-NOW%20转发性能复测日志%20—%20ESP32UE%20架构调整后.md) — 当前架构下 AP 打开/关闭两种状态的复测数据
 - [ELRS 配置指南](doc/ELRS配置指南.md) — ELRS Backpack + EdgeTX 端的详细配置步骤
 - [常见问题 FAQ](doc/FAQ.md) — 常见故障排查
